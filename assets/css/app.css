@@ -1870,6 +1870,12 @@ button { cursor: pointer; font-family: inherit; }
     margin-bottom: var(--sp-6);
 }
 
+.db-category[hidden],
+.result-card[hidden],
+.db-filter-empty[hidden] {
+    display: none !important;
+}
+
 .db-category-label {
     font-size: var(--text-xs);
     font-weight: 700;
