@@ -1870,14 +1870,14 @@ button { cursor: pointer; font-family: inherit; }
 .result-card-bullet-wrap {
     height: 40px;
     position: relative;
-    background: var(--clr-border-light);
+    background: var(--clr-surface);
     border-radius: var(--radius-md);
 }
 
 .result-card-spark-wrap {
     height: 96px;
     position: relative;
-    background: var(--clr-border-light);
+    background: var(--clr-surface);
     border-radius: var(--radius-md);
 }
 

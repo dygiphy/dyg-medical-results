@@ -1912,10 +1912,10 @@
                         x: {
                             min:  xMin,
                             max:  xMax,
-                            grid: { color: 'rgba(0,0,0,0.12)', drawTicks: false },
+                            grid: { color: 'rgba(0,0,0,0.06)', drawTicks: false },
                             border: { display: false },
                             ticks: {
-                                color: '#475569',
+                                color: '#6B7F93',
                                 font:  { size: 9 },
                                 maxTicksLimit: 5,
                                 padding: 2,
@@ -2039,31 +2039,57 @@
                             min: minTime,
                             max: maxTime,
                             bounds: 'data',
-                            grid: { display: false },
-                            border: { display: false },
+                            grid: {
+                                drawOnChartArea: false,
+                                drawTicks: true,
+                                color: 'rgba(0, 0, 0, 0.06)',
+                                tickColor: 'rgba(0, 0, 0, 0.12)',
+                                tickLength: 4
+                            },
+                            border: {
+                                display: true,
+                                color: 'rgba(0, 0, 0, 0.15)'
+                            },
+                            afterBuildTicks: function(scale) {
+                                const startYear = new Date(minTime).getFullYear();
+                                const endYear = new Date(maxTime).getFullYear();
+                                const ticks = [];
+                                for (let y = startYear; y <= endYear; y++) {
+                                    for (let m = 0; m < 12; m++) {
+                                        ticks.push(new Date(y, m, 1).getTime());
+                                    }
+                                }
+                                ticks.push(new Date(endYear + 1, 0, 1).getTime());
+                                scale.ticks.length = 0;
+                                ticks.forEach(v => {
+                                    scale.ticks.push({ value: v });
+                                });
+                            },
                             ticks: {
-                                color: '#475569',
+                                color: '#6B7F93',
                                 font: { size: 9 },
-                                maxTicksLimit: 3,
                                 maxRotation: 0,
                                 callback: function(value) {
                                     const d = new Date(value);
-                                    return d.getFullYear().toString().slice(-2);
+                                    if (d.getMonth() === 0) {
+                                        return d.getFullYear().toString().slice(-2);
+                                    }
+                                    return ' ';
                                 }
                             }
                         },
                         y: {
-                            grid:   { color: 'rgba(0,0,0,0.10)', drawTicks: false },
+                            grid:   { color: 'rgba(0,0,0,0.06)', drawTicks: false },
                             border: { display: false },
                             ticks:  {
-                                color: '#475569',
+                                color: '#6B7F93',
                                 font:  { size: 9 },
                                 maxTicksLimit: 3,
                                 padding: 3,
                             },
                         },
                     },
-                    layout: { padding: { top: 4, bottom: 2, left: 10, right: 10 } },
+                    layout: { padding: { top: 4, bottom: 2, left: 0, right: 0 } },
                 },
             });
         },
