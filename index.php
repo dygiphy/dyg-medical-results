@@ -35,6 +35,7 @@ $appData = json_encode([
         'id'           => $authUser['id'],
         'username'     => $authUser['username'],
         'display_name' => $authUser['display_name'],
+        'role'         => $authUser['role'] ?? null,
     ],
     'latestTest'  => $latestTest,
     'testList'    => $testList,
@@ -62,6 +63,7 @@ $jsV  = file_exists(__DIR__ . '/assets/js/app.js')  ? filemtime(__DIR__ . '/asse
     <link rel="manifest" href="<?= BASE_URL ?>manifest.json">
     <link rel="apple-touch-icon" href="<?= BASE_URL ?>assets/icons/icon-180.png">
     <link rel="icon" type="image/png" sizes="32x32" href="<?= BASE_URL ?>assets/icons/favicon-32.png">
+    <link rel="shortcut icon" href="<?= BASE_URL ?>assets/icons/favicon-32.png">
     <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/app.css?v=<?= $cssV ?>">
 </head>
 <body>
@@ -79,6 +81,11 @@ $jsV  = file_exists(__DIR__ . '/assets/js/app.js')  ? filemtime(__DIR__ . '/asse
         </div>
         <div class="header-actions">
             <span class="header-user"><?= htmlspecialchars($authUser['display_name'] ?? $authUser['username']) ?></span>
+            <?php if (!empty($authUser['role']) && \StandaloneAuth\Auth\AdminAuth::hasRole($authUser['role'], 'admin')): ?>
+                <a href="<?= BASE_URL ?>admin/users.php" class="header-admin-link" title="Manage users" aria-label="Manage users">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="M20 8v6"/><path d="M23 11h-6"/></svg>
+                </a>
+            <?php endif; ?>
             <a href="<?= BASE_URL ?>logout.php" class="header-logout" title="Sign out">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
             </a>
@@ -108,9 +115,13 @@ $jsV  = file_exists(__DIR__ . '/assets/js/app.js')  ? filemtime(__DIR__ . '/asse
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
         <span>Trends</span>
     </a>
-    <a href="#/encyclopedia" class="nav-item" data-route="encyclopedia" aria-label="Encyclopedia">
+    <a href="#/encyclopedia" class="nav-item" data-route="encyclopedia" aria-label="Reference encyclopedia">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
         <span>Reference</span>
+    </a>
+    <a href="#/reports" class="nav-item" data-route="reports" aria-label="AI analysis reports">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
+        <span>Reports</span>
     </a>
     <a href="#/add" class="nav-item" data-route="add" aria-label="Add test results">
         <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
@@ -128,6 +139,7 @@ $jsV  = file_exists(__DIR__ . '/assets/js/app.js')  ? filemtime(__DIR__ . '/asse
 <div class="toast-container" id="toast-container" aria-live="assertive"></div>
 
 <script>window.__APP_DATA__ = <?= $appData ?>;</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
 <script src="<?= BASE_URL ?>assets/js/app.js?v=<?= $jsV ?>"></script>
 
 </body>

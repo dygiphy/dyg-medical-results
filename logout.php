@@ -19,7 +19,9 @@ AdminSessionManager::init();
 
 $sessionId = AdminSessionManager::getSessionId();
 if ($sessionId) {
-    AdminAuth::logout($sessionId);
+    $sessionUser = AdminAuth::validateSession($sessionId);
+    $userId      = $sessionUser ? (int) $sessionUser['id'] : 0;
+    AdminAuth::logout($sessionId, $userId);
 }
 
 $sessionCfg = AdminSessionManager::getConfig();

@@ -603,6 +603,7 @@ return [
         'ref_low'      => 3.5,
         'ref_high'     => 5.5,
         'ref_text'     => '(3.5–5.5)',
+        'direction'    => 'lower',
         'decimals'     => 1,
         'description'  => 'Total cholesterol measures all cholesterol in the blood. Cholesterol is essential for cell membranes and hormone production, but excess can build up in arteries (atherosclerosis).',
         'why_done'     => 'Cardiovascular risk assessment. Part of a lipid panel checked regularly from middle age.',

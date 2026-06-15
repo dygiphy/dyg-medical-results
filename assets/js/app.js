@@ -2040,14 +2040,28 @@
                             max: maxTime,
                             grid:   { display: false },
                             border: { display: false },
+                            afterBuildTicks: function(scale) {
+                                const startYear = new Date(minTime).getFullYear();
+                                const endYear = new Date(maxTime).getFullYear();
+                                const ticks = [];
+                                for (let y = startYear; y <= endYear; y++) {
+                                    for (let m = 0; m < 12; m++) {
+                                        ticks.push(new Date(y, m, 1).getTime());
+                                    }
+                                }
+                                ticks.push(new Date(endYear + 1, 0, 1).getTime());
+                                scale.ticks = ticks.map(v => ({ value: v }));
+                            },
                             ticks:  {
                                 color: '#94A3B8',
                                 font:  { size: 9 },
-                                maxTicksLimit: 4,
                                 maxRotation:   0,
                                 callback: function(value) {
                                     const d = new Date(value);
-                                    return d.toLocaleDateString('en-AU', { month: 'short', year: 'numeric' });
+                                    if (d.getMonth() === 0) {
+                                        return d.getFullYear().toString().slice(-2);
+                                    }
+                                    return '';
                                 }
                             },
                         },

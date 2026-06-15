@@ -34,6 +34,7 @@ It is a vanilla PHP + vanilla JS SPA built on the shared dygiphy platform conven
 - `config/config.example.php` – committed template
 - Auto-detects environment via `$_SERVER['SERVER_NAME']`
 - Production settings are commented-in and local settings commented-out by the developer
+- Auth URL constants: `AUTH_LOGIN_URL`, `AUTH_DEFAULT_REDIRECT`, `AUTH_FORGOT_PASSWORD_URL`, `AUTH_RESET_PASSWORD_URL`, `AUTH_USERS_API_URL`, `AUTH_EMAIL_FROM`
 
 ## Auth Package
 
@@ -57,10 +58,14 @@ It is a vanilla PHP + vanilla JS SPA built on the shared dygiphy platform conven
 |------|---------|
 | `index.php` | SPA shell – PHP auth + pre-render → loads app.js |
 | `login.php` / `logout.php` | Auth pages |
+| `forgot-password.php` | Password reset request (sends emailed token link) |
+| `reset-password.php` | Password reset form (validates token, sets new password) |
+| `admin/users.php` | User management UI (admin+ only) – wraps auth package Bootstrap page |
 | `api/blood-tests.php` | CRUD for test sessions |
 | `api/trends.php` | Historical trend data |
 | `api/test-types.php` | Encyclopedia (filtered to user's tests) |
 | `api/analyse.php` | AI analysis via Gemini |
+| `api/users.php` | User management REST API (admin+ only) – wraps auth package |
 | `includes/encyclopedia.php` | Single source of truth for all test definitions |
 | `includes/functions.php` | All DB query functions |
 | `assets/css/app.css` | Full design system |

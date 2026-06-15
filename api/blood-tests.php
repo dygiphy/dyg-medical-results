@@ -44,6 +44,7 @@ try {
     }
 
     if ($method === 'POST') {
+        requireApiCsrf();
         $body = json_decode(file_get_contents('php://input'), true);
         if (!$body || empty($body['test_date'])) {
             http_response_code(400);
@@ -68,6 +69,7 @@ try {
     }
 
     if ($method === 'DELETE') {
+        requireApiCsrf();
         $id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
         if (!$id) {
             http_response_code(400);

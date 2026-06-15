@@ -28,10 +28,14 @@ if (!defined('BASE_URL')) {
     define('BASE_URL', $isProduction ? '/medical-results/' : '/dyg-medical-results/');
 }
 
-define('AUTH_LOGIN_URL',        BASE_URL . 'login.php');
-define('AUTH_DEFAULT_REDIRECT', BASE_URL . 'index.php');
-define('AUTH_APP_NAME',         'HealthVault');
-define('AUTH_APP_TAGLINE',      'Your personal health record');
+define('AUTH_LOGIN_URL',           BASE_URL . 'login.php');
+define('AUTH_DEFAULT_REDIRECT',   BASE_URL . 'index.php');
+define('AUTH_FORGOT_PASSWORD_URL', BASE_URL . 'forgot-password.php');
+define('AUTH_RESET_PASSWORD_URL',  BASE_URL . 'reset-password.php');
+define('AUTH_USERS_API_URL',       BASE_URL . 'api/users.php');
+define('AUTH_APP_NAME',           'HealthVault');
+define('AUTH_APP_TAGLINE',        'Your personal health record');
+define('AUTH_EMAIL_FROM',         'noreply@' . ($_SERVER['HTTP_HOST'] ?? 'apps.dygiphy.com.au'));
 
 // ─── Database Configuration ───────────────────────────────────────────
 if ($isProduction) {

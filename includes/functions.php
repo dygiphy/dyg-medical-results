@@ -8,6 +8,81 @@
  * @package HealthVault
  */
 
+/* ── API Security ────────────────────────────────────────────────── */
+
+/**
+ * Validate CSRF protection for JSON API mutating requests.
+ *
+ * For same-origin SPA JSON APIs the combination of:
+ *   - SameSite=Lax session cookie (set by AdminSessionManager)
+ *   - Content-Type: application/json (cannot be sent cross-origin by forms)
+ *   - X-Requested-With: XMLHttpRequest (custom header; triggers CORS preflight)
+ * provides robust CSRF protection without token round-trips.
+ *
+ * @return bool True if the request passes CSRF checks.
+ */
+function validateApiCsrf(): bool
+{
+    $contentType = $_SERVER['CONTENT_TYPE'] ?? $_SERVER['HTTP_CONTENT_TYPE'] ?? '';
+    $isJson = stripos($contentType, 'application/json') !== false;
+    $hasXhr = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
+        && strtolower($_SERVER['HTTP_X_REQUESTED_WITH']) === 'xmlhttprequest';
+
+    // Require at least one custom header that cross-origin forms cannot set
+    if (!$isJson && !$hasXhr) {
+        return false;
+    }
+
+    // Validate Origin header when present (blocks cross-origin fetch)
+    $origin = $_SERVER['HTTP_ORIGIN'] ?? null;
+    if ($origin !== null) {
+        $allowed = $_SERVER['HTTP_HOST'] ?? $_SERVER['SERVER_NAME'] ?? '';
+        $parsed  = parse_url($origin, PHP_URL_HOST);
+        if ($parsed !== $allowed) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Halt with 403 if the CSRF check fails for a mutating API request.
+ *
+ * Call at the top of POST/PUT/DELETE API handlers.
+ *
+ * @return void
+ */
+function requireApiCsrf(): void
+{
+    if (!validateApiCsrf()) {
+        http_response_code(403);
+        echo json_encode(['success' => false, 'error' => 'Invalid request origin.']);
+        exit;
+    }
+}
+
+/**
+ * Simple per-user rate limiter backed by the database.
+ *
+ * Counts rows inserted into `ai_analyses` within the given window.
+ *
+ * @param PDO    $db
+ * @param int    $userId
+ * @param int    $maxRequests  Maximum allowed requests in the window.
+ * @param int    $windowSecs   Window length in seconds.
+ * @return bool  True if the user is within the limit.
+ */
+function checkAiRateLimit(PDO $db, int $userId, int $maxRequests = 10, int $windowSecs = 3600): bool
+{
+    $stmt = $db->prepare("
+        SELECT COUNT(*) FROM ai_analyses
+        WHERE user_id = :uid AND created_at >= DATE_SUB(NOW(), INTERVAL :secs SECOND)
+    ");
+    $stmt->execute(['uid' => $userId, 'secs' => $windowSecs]);
+    return (int) $stmt->fetchColumn() < $maxRequests;
+}
+
 /**
  * Return all blood test sessions for a user, newest first.
  *
@@ -89,12 +164,26 @@ function getTestResults(PDO $db, int $bloodTestId): array
             $row['category']   = $e['category'];
             $row['sort_order'] = $e['sort_order'];
             $row['decimals']   = $e['decimals'];
+
+            // Determine direction
+            $refLow = $e['ref_low'] ?? null;
+            $refHigh = $e['ref_high'] ?? null;
+            if (isset($e['direction'])) {
+                $row['direction'] = $e['direction'];
+            } elseif ($refLow === null && $refHigh !== null) {
+                $row['direction'] = 'lower';
+            } elseif ($refLow !== null && $refHigh === null) {
+                $row['direction'] = 'higher';
+            } else {
+                $row['direction'] = 'range';
+            }
         } else {
             $row['test_name']  = $code;
             $row['short_name'] = $code;
             $row['category']   = 'Other';
             $row['sort_order'] = 999;
             $row['decimals']   = 2;
+            $row['direction']  = 'range';
         }
         $row['status'] = deriveResultStatus($row);
     }
@@ -141,26 +230,29 @@ function getTestTrend(PDO $db, int $userId, string $testCode): array
     $rows = $stmt->fetchAll();
 
     foreach ($rows as &$row) {
+        // Alias fields to the names the JS layer expects
+        $row['value'] = $row['value_numeric'];
+        $row['date']  = $row['test_date'];
         $row['status'] = deriveResultStatus($row);
     }
     unset($row);
 
     return [
-        'test_code' => $testCode,
-        'test_name' => $meta['name'] ?? $testCode,
-        'short_name' => $meta['short_name'] ?? $testCode,
-        'category'  => $meta['category'] ?? 'Other',
-        'units'     => $meta['units'] ?? '',
-        'decimals'  => $meta['decimals'] ?? 2,
-        'ref_low'   => $meta['ref_low'] ?? null,
-        'ref_high'  => $meta['ref_high'] ?? null,
-        'ref_text'  => $meta['ref_text'] ?? '',
-        'description' => $meta['description'] ?? '',
-        'why_done'    => $meta['why_done'] ?? '',
-        'what_shows'  => $meta['what_shows'] ?? '',
-        'low_meaning' => $meta['low_meaning'] ?? '',
-        'high_meaning' => $meta['high_meaning'] ?? '',
-        'data'      => $rows,
+        'test_code'     => $testCode,
+        'test_name'     => $meta['name'] ?? $testCode,
+        'short_name'    => $meta['short_name'] ?? $testCode,
+        'category'      => $meta['category'] ?? 'Other',
+        'units'         => $meta['units'] ?? '',
+        'decimals'      => $meta['decimals'] ?? 2,
+        'ref_range_low'  => $meta['ref_low'] ?? null,
+        'ref_range_high' => $meta['ref_high'] ?? null,
+        'ref_range_text' => $meta['ref_text'] ?? '',
+        'description'   => $meta['description'] ?? '',
+        'why_done'      => $meta['why_done'] ?? '',
+        'what_shows'    => $meta['what_shows'] ?? '',
+        'low_meaning'   => $meta['low_meaning'] ?? '',
+        'high_meaning'  => $meta['high_meaning'] ?? '',
+        'data'          => $rows,
     ];
 }
 
@@ -362,29 +454,101 @@ function getCachedAnalysis(PDO $db, string $hash): ?array
  * @param int    $userId
  * @param int|null $bloodTestId
  * @param string $type  'single' or 'history'
- * @param string $hash
- * @param string $responseText
- * @param int    $tokens
+ * @param string      $hash
+ * @param string      $responseText
+ * @param int         $tokens
+ * @param string|null $modelName
+ * @param float|null  $costUsd
  * @return int
  */
-function saveAnalysis(PDO $db, int $userId, ?int $bloodTestId, string $type, string $hash, string $responseText, int $tokens): int
+function saveAnalysis(PDO $db, int $userId, ?int $bloodTestId, string $type, string $hash, string $responseText, int $tokens, ?string $modelName = null, ?float $costUsd = null): int
 {
     $stmt = $db->prepare("
-        INSERT INTO ai_analyses (user_id, blood_test_id, analysis_type, prompt_hash, response_text, tokens_used)
-        VALUES (:uid, :btid, :type, :hash, :resp, :tok)
+        INSERT INTO ai_analyses (user_id, blood_test_id, analysis_type, prompt_hash, response_text, tokens_used, model_name, cost_usd)
+        VALUES (:uid, :btid, :type, :hash, :resp, :tok, :model, :cost)
         ON DUPLICATE KEY UPDATE
             response_text = VALUES(response_text),
-            tokens_used   = VALUES(tokens_used)
+            tokens_used   = VALUES(tokens_used),
+            model_name    = VALUES(model_name),
+            cost_usd      = VALUES(cost_usd),
+            created_at    = created_at
     ");
     $stmt->execute([
-        'uid'  => $userId,
-        'btid' => $bloodTestId,
-        'type' => $type,
-        'hash' => $hash,
-        'resp' => $responseText,
-        'tok'  => $tokens,
+        'uid'   => $userId,
+        'btid'  => $bloodTestId,
+        'type'  => $type,
+        'hash'  => $hash,
+        'resp'  => $responseText,
+        'tok'   => $tokens,
+        'model' => $modelName,
+        'cost'  => $costUsd,
     ]);
     return (int) $db->lastInsertId();
+}
+
+/**
+ * Return a paginated list of saved AI analyses for a user, newest first.
+ * Joins blood_tests to include the test date and lab name for display.
+ *
+ * @param PDO $db
+ * @param int $userId
+ * @return array
+ */
+function getAnalysisHistory(PDO $db, int $userId): array
+{
+    $stmt = $db->prepare("
+        SELECT
+            a.id,
+            a.blood_test_id,
+            a.analysis_type,
+            a.tokens_used,
+            a.model_name,
+            a.cost_usd,
+            a.created_at,
+            bt.test_date,
+            bt.lab_name
+        FROM ai_analyses  a
+        LEFT JOIN blood_tests bt ON bt.id = a.blood_test_id
+        WHERE a.user_id = :uid
+        ORDER BY a.created_at DESC
+    ");
+    $stmt->execute(['uid' => $userId]);
+    return $stmt->fetchAll();
+}
+
+/**
+ * Return the full text of a saved analysis owned by a user.
+ *
+ * @param PDO $db
+ * @param int $id     Analysis ID.
+ * @param int $userId Must match the stored user_id (ownership check).
+ * @return array|null
+ */
+function getAnalysisById(PDO $db, int $id, int $userId): ?array
+{
+    $stmt = $db->prepare("
+        SELECT a.*, bt.test_date, bt.lab_name
+        FROM   ai_analyses a
+        LEFT JOIN blood_tests bt ON bt.id = a.blood_test_id
+        WHERE  a.id = :id AND a.user_id = :uid
+    ");
+    $stmt->execute(['id' => $id, 'uid' => $userId]);
+    return $stmt->fetch() ?: null;
+}
+
+/**
+ * Delete a saved analysis owned by the specified user.
+ *
+ * @param PDO $db
+ * @param int $id
+ * @param int $userId
+ * @return bool  True if a row was deleted.
+ */
+function deleteAnalysis(PDO $db, int $id, int $userId): bool
+{
+    $stmt = $db->prepare("DELETE FROM ai_analyses WHERE id = :id AND user_id = :uid");
+    $stmt->execute(['id' => $id, 'uid' => $userId]);
+    return $stmt->rowCount() > 0;
 }
 
 /**
@@ -424,6 +588,48 @@ function deriveResultStatus(array $row): string
     }
 
     return 'unknown';
+}
+
+/**
+ * Return historical values for a set of test codes for a user, excluding a specific session.
+ * Used to enrich single-test AI prompts with trend context.
+ *
+ * @param PDO   $db
+ * @param int   $userId
+ * @param array $testCodes           Array of test code strings to query.
+ * @param int   $excludeBloodTestId  The current session ID to exclude.
+ * @return array  Rows with keys: test_date, lab_name, test_code, test_name, value_text, value_numeric, units, flag.
+ */
+function getHistoricalValuesForCodes(PDO $db, int $userId, array $testCodes, int $excludeBloodTestId): array
+{
+    if (empty($testCodes)) {
+        return [];
+    }
+
+    $placeholders = implode(',', array_fill(0, count($testCodes), '?'));
+    $stmt = $db->prepare("
+        SELECT bt.test_date, bt.lab_name, tr.test_code,
+               tr.value_text, tr.value_numeric, tr.units, tr.flag
+        FROM blood_tests bt
+        JOIN test_results tr ON tr.blood_test_id = bt.id
+        WHERE bt.user_id = ?
+          AND bt.id != ?
+          AND tr.test_code IN ({$placeholders})
+        ORDER BY bt.test_date ASC, tr.test_code
+    ");
+    $params = array_merge([$userId, $excludeBloodTestId], $testCodes);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+
+    // Merge encyclopedia names into each row
+    $encyclopedia = require __DIR__ . '/encyclopedia.php';
+    foreach ($rows as &$row) {
+        $code = $row['test_code'];
+        $row['test_name'] = isset($encyclopedia[$code]) ? $encyclopedia[$code]['name'] : $code;
+    }
+    unset($row);
+
+    return $rows;
 }
 
 /**

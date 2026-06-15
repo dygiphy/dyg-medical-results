@@ -35,12 +35,16 @@ try {
     }
 
     $entries = getUserEncyclopedia($db, $userId);
-    // Remap to include the code in each entry
-    $result = [];
+    // Group by category, including the test_code key in each entry
+    $grouped = [];
     foreach ($entries as $code => $entry) {
-        $result[] = array_merge(['code' => $code], $entry);
+        $cat = $entry['category'] ?? 'Other';
+        if (!isset($grouped[$cat])) {
+            $grouped[$cat] = [];
+        }
+        $grouped[$cat][] = array_merge(['test_code' => $code], $entry);
     }
-    echo json_encode(['success' => true, 'data' => $result]);
+    echo json_encode(['success' => true, 'data' => $grouped]);
 
 } catch (Exception $e) {
     http_response_code(500);

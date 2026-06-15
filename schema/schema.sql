@@ -43,6 +43,8 @@ CREATE TABLE IF NOT EXISTS `ai_analyses` (
     `prompt_hash`   VARCHAR(64) NOT NULL,
     `response_text` LONGTEXT NULL,
     `tokens_used`   INT UNSIGNED NULL,
+    `model_name`    VARCHAR(100) NULL,
+    `cost_usd`      DECIMAL(10,8) NULL,
     `created_at`    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     UNIQUE KEY `uq_prompt_hash` (`prompt_hash`),
     INDEX `idx_user_analyses` (`user_id`, `blood_test_id`)

@@ -49,11 +49,14 @@ $error    = '';
 $username = '';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $username = trim($_POST['username'] ?? '');
-    $password = $_POST['password'] ?? '';
-    $remember = !empty($_POST['remember']);
+    $username  = trim($_POST['username'] ?? '');
+    $password  = $_POST['password'] ?? '';
+    $remember  = !empty($_POST['remember']);
+    $csrfToken = $_POST['csrf_token'] ?? '';
 
-    if ($username === '' || $password === '') {
+    if (!AdminSessionManager::validateCsrfToken($csrfToken)) {
+        $error = 'Invalid request. Please try again.';
+    } elseif ($username === '' || $password === '') {
         $error = 'Please enter your username and password.';
     } else {
         try {
@@ -90,6 +93,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     }
 }
+
+$csrfToken = AdminSessionManager::getCsrfToken();
 ?>
 <!DOCTYPE html>
 <html lang="en-AU">
@@ -98,7 +103,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0D3B66">
     <title>Sign In – HealthVault</title>
+    <link rel="apple-touch-icon" href="<?= BASE_URL ?>assets/icons/icon-180.png">
     <link rel="icon" type="image/png" sizes="32x32" href="<?= BASE_URL ?>assets/icons/favicon-32.png">
+    <link rel="shortcut icon" href="<?= BASE_URL ?>assets/icons/favicon-32.png">
     <link rel="stylesheet" href="<?= BASE_URL ?>assets/css/app.css?v=<?= file_exists(__DIR__ . '/assets/css/app.css') ? filemtime(__DIR__ . '/assets/css/app.css') : 1 ?>">
 </head>
 <body class="login-body">
@@ -120,6 +127,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         <?php endif; ?>
 
         <form method="post" action="" novalidate>
+            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES) ?>">
             <div class="form-group">
                 <label class="form-label" for="username">Username</label>
                 <input
@@ -153,6 +161,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <button type="submit" class="btn btn-primary btn-full">Sign In</button>
         </form>
+
+        <div class="login-footer">
+            <a href="<?= htmlspecialchars(AUTH_FORGOT_PASSWORD_URL) ?>" class="login-link">Forgot your password?</a>
+        </div>
     </div>
 </div>
 

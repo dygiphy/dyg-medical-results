@@ -23,14 +23,7 @@ require_once APP_ROOT . '/includes/auth-init.php';
 require_once APP_ROOT . '/includes/require-auth.php';
 require_once APP_ROOT . '/includes/db.php';
 require_once APP_ROOT . '/includes/functions.php';
-
-// Copy AIApiClient from shared location if not present locally
-$clientSrc  = 'B:/wamp64/www/ai-api2/ai-api2-client/AIApiClient.php';
-$clientDest = APP_ROOT . '/includes/AIApiClient.php';
-if (!file_exists($clientDest) && file_exists($clientSrc)) {
-    copy($clientSrc, $clientDest);
-}
-require_once $clientDest;
+require_once APP_ROOT . '/includes/AIApiClient.php';
 
 $db     = getDb();
 $userId = (int) $authUser['id'];
@@ -38,6 +31,14 @@ $userId = (int) $authUser['id'];
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     echo json_encode(['success' => false, 'error' => 'Method not allowed.']);
+    exit;
+}
+
+requireApiCsrf();
+
+if (!checkAiRateLimit($db, $userId)) {
+    http_response_code(429);
+    echo json_encode(['success' => false, 'error' => 'Rate limit reached. Please wait before requesting another analysis.']);
     exit;
 }
 
@@ -58,7 +59,7 @@ try {
             echo json_encode(['success' => false, 'error' => 'Test not found.']);
             exit;
         }
-        $promptData = buildSingleTestPrompt($test, $patientSex, $patientAge);
+        $promptData = buildSingleTestPrompt($test, $patientSex, $patientAge, $db, $userId);
     } else {
         $allTests   = getBloodTestList($db, $userId);
         $promptData = buildHistoryPrompt($allTests, $db, $userId, $patientSex, $patientAge);
@@ -71,10 +72,12 @@ try {
         $cached = getCachedAnalysis($db, $hash);
         if ($cached) {
             echo json_encode([
-                'success'  => true,
-                'analysis' => $cached['response_text'],
-                'cached'   => true,
-                'tokens'   => (int) $cached['tokens_used'],
+                'success'   => true,
+                'analysis'  => $cached['response_text'],
+                'cached'    => true,
+                'tokens'    => (int) $cached['tokens_used'],
+                'cost_usd'  => isset($cached['cost_usd']) ? (float) $cached['cost_usd'] : null,
+                'model'     => $cached['model_name'] ?? null,
             ]);
             exit;
         }
@@ -101,21 +104,25 @@ try {
         'model'       => AI_MODEL,
         'system'      => $systemPrompt,
         'prompt'      => $promptData,
-        'temperature' => 0.4,
-        'max_tokens'  => 8000,
     ]);
 
     $analysisText = $response['content'] ?? 'No analysis available.';
-    $tokens       = (int) ($response['usage']['total_tokens'] ?? 0);
+    $tokens       = (int) ($response['usage']['total_tokens'] ?? $response['tokens']['total'] ?? 0);
+    $costUsd      = isset($response['cost']['total_usd'])
+        ? (float) $response['cost']['total_usd']
+        : (isset($response['cost_summary']['total_usd']) ? (float) $response['cost_summary']['total_usd'] : null);
+    $modelUsed    = $response['model'] ?? AI_MODEL;
 
-    // ─── Cache the result ─────────────────────────────────────────────
-    saveAnalysis($db, $userId, $bloodTestId, $type, $hash, $analysisText, $tokens);
+    // ─── Cache the result ─────────────────────────────────────────
+    saveAnalysis($db, $userId, $bloodTestId, $type, $hash, $analysisText, $tokens, $modelUsed, $costUsd);
 
     echo json_encode([
-        'success'  => true,
-        'analysis' => $analysisText,
-        'cached'   => false,
-        'tokens'   => $tokens,
+        'success'   => true,
+        'analysis'  => $analysisText,
+        'cached'    => false,
+        'tokens'    => $tokens,
+        'cost_usd'  => $costUsd,
+        'model'     => $modelUsed,
     ]);
 
 } catch (AIApiRateLimitException $e) {
@@ -131,27 +138,34 @@ try {
 
 /**
  * Build a prompt for a single blood test date analysis.
+ * Includes historical trend context for each test code present in this session,
+ * so the AI can identify improving or worsening patterns.
  *
  * @param array  $test       Full test record with results.
  * @param string $sex
  * @param string $age
+ * @param PDO    $db
+ * @param int    $userId
  * @return string
  */
-function buildSingleTestPrompt(array $test, string $sex, string $age): string
+function buildSingleTestPrompt(array $test, string $sex, string $age, PDO $db, int $userId): string
 {
     $lines = [
         "Please analyse the following blood test results and provide a thorough plain-English interpretation.",
+        "Where historical data is provided below, identify trends (improving, stable, or worsening) for each marker.",
         "",
         "Patient: {$sex}, age {$age}",
         "Test date: {$test['test_date']}",
         "Laboratory: {$test['lab_name']}",
         "",
-        "RESULTS:",
+        "CURRENT RESULTS:",
         "─────────────────────────────────────"
     ];
 
     $currentCat = null;
+    $testCodes  = [];
     foreach ($test['results'] as $r) {
+        $testCodes[] = $r['test_code'];
         if ($r['category'] !== $currentCat) {
             $lines[] = "";
             $lines[] = "[ {$r['category']} ]";
@@ -162,10 +176,36 @@ function buildSingleTestPrompt(array $test, string $sex, string $age): string
         $lines[] = "  {$r['test_name']}: {$r['value_text']} {$r['units']}{$flag}  (ref: {$ref})";
     }
 
+    // ── Historical trend context ──────────────────────────────────
+    $history = getHistoricalValuesForCodes($db, $userId, $testCodes, (int) $test['id']);
+
+    if (!empty($history)) {
+        // Group by test code for a compact presentation
+        $byCode = [];
+        foreach ($history as $row) {
+            $byCode[$row['test_code']][] = $row;
+        }
+
+        $lines[] = "";
+        $lines[] = "HISTORICAL READINGS FOR THESE TESTS (oldest → newest, for trend analysis):";
+        $lines[] = "─────────────────────────────────────────────────────────────────────────";
+
+        foreach ($byCode as $code => $rows) {
+            $name    = $rows[0]['test_name'] ?? $code;
+            $entries = array_map(static function (array $r): string {
+                $flag = $r['flag'] ? " [{$r['flag']}]" : '';
+                return "{$r['test_date']}: {$r['value_text']} {$r['units']}{$flag}";
+            }, $rows);
+            $lines[] = "  {$name}: " . implode(' | ', $entries);
+        }
+    }
+
     $lines[] = "";
     $lines[] = "Please structure your response with the following sections:";
     $lines[] = "## Overall Assessment";
     $lines[] = "## Key Findings (both normal and abnormal)";
+    $lines[] = "## Trends Over Time";
+    $lines[] = "For this section, comment on the direction of travel for EACH marker that has prior readings – is it improving, stable, or worsening?";
     $lines[] = "## Items Requiring Attention";
     $lines[] = "For this section, address EACH out-of-range result individually with three sub-points: what it means, likely causes, and what the patient could do to improve it (diet, lifestyle, or medical follow-up to discuss with their doctor).";
     $lines[] = "## Possible Causes and Context";
