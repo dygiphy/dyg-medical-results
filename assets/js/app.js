@@ -47,6 +47,16 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
 
+    /**
+     * Convert a value to a safe HTML attribute id fragment.
+     * @param {*} v
+     * @returns {string}
+     */
+    const attrSlug = v => String(v ?? 'item')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '') || 'item';
+
     /* ── Date helpers ────────────────────────────────────────────── */
 
     /**
@@ -449,6 +459,11 @@
         const abnCnt   = abnormal.length;
         const totalCnt = results.length;
         const groups   = groupByCategory(results);
+        const abnormalLinks = abnormal.map(r => `
+            <a class="db-alert-card-link" href="#result-${esc(attrSlug(r.test_code || r.test_name || 'test'))}">
+                ${esc(r.test_name || r.test_code)}
+            </a>
+        `).join('');
 
         const categorySections = groups.map(([cat, rows]) => `
             <div class="db-category">
@@ -487,7 +502,10 @@
                 ${abnCnt > 0 ? `
                 <div class="db-alert-inline db-alert-high">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                    <span><strong>${abnCnt} result${abnCnt !== 1 ? 's' : ''}</strong> outside reference range</span>
+                    <div>
+                        <div><strong>${abnCnt} result${abnCnt !== 1 ? 's' : ''}</strong> outside reference range</div>
+                        <div class="db-alert-card-links">${abnormalLinks}</div>
+                    </div>
                 </div>` : `
                 <div class="db-alert-inline db-alert-normal">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0"><polyline points="20 6 9 17 4 12"/></svg>
@@ -495,32 +513,21 @@
                 </div>`}
             </div>
 
-            <div class="db-legend">
-                <span class="db-legend-title">Key:</span>
-                <div class="db-legend-item" title="Within normal reference range">
-                    <span class="db-legend-dot dot-green"></span>
-                    <span class="db-legend-text">Normal</span>
-                </div>
-                <div class="db-legend-item" title="Above reference range (High)">
-                    <span class="db-legend-dot dot-red"></span>
-                    <span class="db-legend-text">High</span>
-                </div>
-                <div class="db-legend-item" title="Below reference range (Low)">
-                    <span class="db-legend-dot dot-blue"></span>
-                    <span class="db-legend-text">Low</span>
-                </div>
-                <div class="db-legend-item" title="No reference range defined">
-                    <span class="db-legend-dot dot-teal"></span>
-                    <span class="db-legend-text">No Ref Range</span>
-                </div>
-                <div class="db-legend-item db-legend-note">
-                    <span class="db-legend-text" style="color:var(--clr-text-muted); font-style:italic;">
-                        (Bar-end dots: <span style="color:#16A34A; font-weight:600;">Green</span> = going past is even better; <span style="color:#DC2626; font-weight:600;">Red</span> = going past is bad)
-                    </span>
-                </div>
+            <div class="db-filter-bar">
+                <label class="db-filter-label" for="dashboard-card-filter">Filter tests</label>
+                <input
+                    class="db-filter-input"
+                    id="dashboard-card-filter"
+                    type="search"
+                    placeholder="Type a test name"
+                    autocomplete="off"
+                >
+                <div class="db-filter-count" id="dashboard-filter-count">${totalCnt} results</div>
             </div>
 
             ${categorySections || `<div class="empty-state" style="padding:48px 16px;">No results for this session.</div>`}
+
+            <div class="empty-state db-filter-empty" id="dashboard-filter-empty" hidden>No matching tests.</div>
 
             <div class="db-footer-links">
                 <a href="#/history" class="btn btn-ghost">View All History</a>
@@ -530,6 +537,8 @@
 
         // Initialise Chart.js charts after render
         Dashboard.initCharts();
+        Dashboard.initAlertLinks();
+        Dashboard.initFilter();
     };
 
     /* ---- History -------------------------------------------------- */
@@ -1677,6 +1686,8 @@
 
         return `
         <div class="result-card status-${esc(status)}"
+             id="result-${esc(attrSlug(r.test_code || r.test_name || 'test'))}"
+             data-test-filter="${esc(`${r.test_name || ''} ${r.test_code || ''}`.toLowerCase())}"
              onclick="App.goTrend(${esc(JSON.stringify(r.test_code))})"
              title="View trend for ${esc(r.test_name || r.test_code)}">
             <div class="result-card-header">
@@ -1738,6 +1749,61 @@
                 const refHigh = canvas.dataset.high !== '' ? parseFloat(canvas.dataset.high) : null;
                 const chart   = this.createSparkline(canvas, pts, refLow, refHigh);
                 if (chart) dashCharts.push(chart);
+            });
+        },
+
+        /** Initialise the live dashboard card filter. */
+        initFilter() {
+            const input = $('#dashboard-card-filter', contentEl);
+            if (!input) return;
+
+            const cards = $$('.result-card', contentEl);
+            const categories = $$('.db-category', contentEl);
+            const count = $('#dashboard-filter-count', contentEl);
+            const empty = $('#dashboard-filter-empty', contentEl);
+
+            const applyFilter = () => {
+                const query = input.value.trim().toLowerCase();
+                let visibleCount = 0;
+
+                cards.forEach(card => {
+                    const matches = query === '' || (card.dataset.testFilter || '').includes(query);
+                    card.hidden = !matches;
+                    if (matches) visibleCount++;
+                });
+
+                categories.forEach(category => {
+                    const hasVisibleCards = Array.from(category.querySelectorAll('.result-card'))
+                        .some(card => !card.hidden);
+                    category.hidden = !hasVisibleCards;
+                });
+
+                if (count) {
+                    count.textContent = `${visibleCount} result${visibleCount === 1 ? '' : 's'}`;
+                }
+
+                if (empty) {
+                    empty.hidden = visibleCount > 0;
+                }
+            };
+
+            input.addEventListener('input', applyFilter);
+            applyFilter();
+        },
+
+        /** Scroll out-of-range alert links to their matching dashboard cards. */
+        initAlertLinks() {
+            $$('.db-alert-card-link', contentEl).forEach(link => {
+                link.addEventListener('click', event => {
+                    event.preventDefault();
+                    const targetId = link.getAttribute('href')?.replace(/^#/, '');
+                    const card = targetId ? document.getElementById(targetId) : null;
+                    if (!card) return;
+
+                    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    card.classList.add('is-anchored');
+                    window.setTimeout(() => card.classList.remove('is-anchored'), 1400);
+                });
             });
         },
 
