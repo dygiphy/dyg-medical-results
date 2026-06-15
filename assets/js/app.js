@@ -2038,44 +2038,19 @@
                             type: 'linear',
                             min: minTime,
                             max: maxTime,
-                            grid: {
-                                drawOnChartArea: false,
-                                drawTicks: true,
-                                color: 'rgba(0, 0, 0, 0.08)',
-                                tickColor: 'rgba(0, 0, 0, 0.15)',
-                                tickLength: 4
-                            },
-                            border: {
-                                display: true,
-                                color: 'rgba(0, 0, 0, 0.08)'
-                            },
-                            afterBuildTicks: function(scale) {
-                                const startYear = new Date(minTime).getFullYear();
-                                const endYear = new Date(maxTime).getFullYear();
-                                const ticks = [];
-                                for (let y = startYear; y <= endYear; y++) {
-                                    for (let m = 0; m < 12; m++) {
-                                        ticks.push(new Date(y, m, 1).getTime());
-                                    }
-                                }
-                                ticks.push(new Date(endYear + 1, 0, 1).getTime());
-                                scale.ticks.length = 0;
-                                ticks.forEach(v => {
-                                    scale.ticks.push({ value: v });
-                                });
-                            },
-                            ticks:  {
+                            bounds: 'data',
+                            grid: { display: false },
+                            border: { display: false },
+                            ticks: {
                                 color: '#94A3B8',
-                                font:  { size: 9 },
-                                maxRotation:   0,
+                                font: { size: 9 },
+                                maxTicksLimit: 3,
+                                maxRotation: 0,
                                 callback: function(value) {
                                     const d = new Date(value);
-                                    if (d.getMonth() === 0) {
-                                        return d.getFullYear().toString().slice(-2);
-                                    }
-                                    return ' ';
+                                    return d.getFullYear().toString().slice(-2);
                                 }
-                            },
+                            }
                         },
                         y: {
                             grid:   { color: 'rgba(0,0,0,0.04)', drawTicks: false },
