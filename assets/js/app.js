@@ -15,6 +15,9 @@
     /** Global cache: key → Promise (so duplicate in-flight requests collapse) */
     const Cache = {};
 
+    /** Chart.js instances active on the dashboard - destroyed automatically on route change. */
+    let dashCharts = [];
+
     /* ── DOM helpers ─────────────────────────────────────────────── */
 
     /**
@@ -116,10 +119,12 @@
                 err.status = res.status;
                 throw err;
             }
+            // Unwrap standard {success:true, data:...} envelope; pass other shapes through as-is
+            const payload = ('data' in json) ? json.data : json;
             if (method === 'GET' && !noCache) {
-                try { sessionStorage.setItem(cacheKey, JSON.stringify(json)); } catch (_) { /* storage full */ }
+                try { sessionStorage.setItem(cacheKey, JSON.stringify(payload)); } catch (_) { /* storage full */ }
             }
-            return json;
+            return payload;
         }).finally(() => {
             if (method === 'GET') delete Cache[cacheKey];
         });
@@ -205,6 +210,13 @@
 
         window.scrollTo(0, 0);
 
+        // Tear down dashboard charts and wide-layout classes from previous view
+        dashCharts.forEach(c => { try { c.destroy(); } catch (_) { /* ignore */ } });
+        dashCharts = [];
+        contentEl.classList.remove('dashboard-view');
+        const _hdr = $('#app-header');
+        if (_hdr) _hdr.classList.remove('dashboard-header-wide');
+
         try {
             switch (view) {
                 case '':
@@ -231,6 +243,10 @@
                 case 'encyclopedia':
                     setActiveNav('encyclopedia');
                     await Views.encyclopedia();
+                    break;
+                case 'reports':
+                    setActiveNav('reports');
+                    await Views.reports();
                     break;
                 case 'add':
                     setActiveNav('add');
@@ -377,30 +393,34 @@
     /* ---- Dashboard ------------------------------------------------ */
 
     /**
-     * Render the dashboard view showing the latest test session summary.
+     * Render the dashboard view - wide grid layout with Chart.js inline charts.
+     * Fetches trend data in parallel to power sparklines and bullet-bar charts.
      */
     Views.home = async () => {
-        let latest = App.latestTest;
+        contentEl.classList.add('dashboard-view');
+        const _appHdr = $('#app-header');
+        if (_appHdr) _appHdr.classList.add('dashboard-header-wide');
 
-        // If not preloaded, fetch fresh
-        if (!latest) {
-            contentEl.innerHTML = renderLoading();
-            try {
-                const tests = await api('api/blood-tests.php');
-                if (!tests.length) {
-                    contentEl.innerHTML = renderEmpty(
-                        'No Results Yet',
-                        'Add your first blood test to get started.',
-                        '#/add',
-                        'Add Results'
-                    );
-                    return;
-                }
-                latest = await api(`api/blood-tests.php?id=${tests[0].id}`);
-            } catch (err) {
-                contentEl.innerHTML = renderError(err.message);
-                return;
-            }
+        let latest     = App.latestTest;
+        let trendsData = null;
+
+        contentEl.innerHTML = renderLoading();
+
+        try {
+            const testFetch = latest
+                ? Promise.resolve(latest)
+                : api('api/blood-tests.php').then(tests => {
+                    if (!tests || !tests.length) return null;
+                    return api(`api/blood-tests.php?id=${tests[0].id}`);
+                });
+
+            [latest, trendsData] = await Promise.all([
+                testFetch,
+                api('api/trends.php').catch(() => null),
+            ]);
+        } catch (err) {
+            contentEl.innerHTML = renderError(err.message);
+            return;
         }
 
         if (!latest) {
@@ -413,62 +433,103 @@
             return;
         }
 
-        const abnormal = (latest.results || []).filter(r => (r.status || resultStatus(r)) !== 'normal' && (r.status || resultStatus(r)) !== 'unknown');
-        const abnCnt   = abnormal.length;
-        const totalCnt = (latest.results || []).length;
+        // Build test_code -> trend object lookup
+        const trendMap = {};
+        if (trendsData && typeof trendsData === 'object') {
+            Object.values(trendsData).forEach(tests => {
+                if (Array.isArray(tests)) tests.forEach(t => { trendMap[t.test_code] = t; });
+            });
+        }
 
-        const groups = groupByCategory(latest.results || []);
+        const results  = latest.results || [];
+        const abnormal = results.filter(r => {
+            const s = r.status || resultStatus(r);
+            return s !== 'normal' && s !== 'unknown';
+        });
+        const abnCnt   = abnormal.length;
+        const totalCnt = results.length;
+        const groups   = groupByCategory(results);
+
         const categorySections = groups.map(([cat, rows]) => `
-            <div class="category-group">
-                <div class="category-label">${esc(cat)}</div>
-                ${rows.map(renderResultRow).join('')}
+            <div class="db-category">
+                <div class="db-category-label">${esc(cat)}</div>
+                <div class="dashboard-grid">
+                    ${rows.map(r => renderResultCard(r, trendMap[r.test_code])).join('')}
+                </div>
             </div>
         `).join('');
 
         contentEl.innerHTML = `
-            <div class="page-header flex-between">
+            <div class="db-page-header">
                 <div>
                     <div class="page-title">Dashboard</div>
-                    <div class="page-subtitle">Latest: ${fmtDate(latest.test_date)}</div>
+                    <div class="page-subtitle">Latest: ${fmtDate(latest.test_date)}${latest.lab_name ? ' &middot; ' + esc(latest.lab_name) : ''}</div>
                 </div>
                 <a href="#/add" class="btn btn-accent btn-sm">+ Add</a>
             </div>
 
-            <div class="stat-grid">
-                <div class="stat-card">
-                    <div class="stat-card-label">Results</div>
-                    <div class="stat-card-value">${totalCnt}</div>
-                    <div class="stat-card-sub">${esc(latest.lab_name || '')}</div>
+            <div class="db-summary-bar">
+                <div class="db-stat-card">
+                    <div class="db-stat-label">Results</div>
+                    <div class="db-stat-value">${totalCnt}</div>
+                    <div class="db-stat-sub">${esc(latest.lab_name || 'Unknown lab')}</div>
                 </div>
-                <div class="stat-card">
-                    <div class="stat-card-label">Out of Range</div>
-                    <div class="stat-card-value ${abnCnt > 0 ? 'is-high' : 'is-good'}">${abnCnt}</div>
-                    <div class="stat-card-sub">${abnCnt === 0 ? 'All results normal' : 'Requires attention'}</div>
+                <div class="db-stat-card">
+                    <div class="db-stat-label">Out of Range</div>
+                    <div class="db-stat-value ${abnCnt > 0 ? 'is-high' : 'is-good'}">${abnCnt}</div>
+                    <div class="db-stat-sub">${abnCnt === 0 ? 'All normal' : 'Needs attention'}</div>
+                </div>
+                <div class="db-stat-card">
+                    <div class="db-stat-label">Test Date</div>
+                    <div class="db-stat-date">${fmtDate(latest.test_date)}</div>
+                    <div class="db-stat-sub">${latest.referring_doctor ? esc(latest.referring_doctor) : 'No doctor recorded'}</div>
+                </div>
+                ${abnCnt > 0 ? `
+                <div class="db-alert-inline db-alert-high">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                    <span><strong>${abnCnt} result${abnCnt !== 1 ? 's' : ''}</strong> outside reference range</span>
+                </div>` : `
+                <div class="db-alert-inline db-alert-normal">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0"><polyline points="20 6 9 17 4 12"/></svg>
+                    <span>All ${totalCnt} results within reference range</span>
+                </div>`}
+            </div>
+
+            <div class="db-legend">
+                <span class="db-legend-title">Key:</span>
+                <div class="db-legend-item" title="Within normal reference range">
+                    <span class="db-legend-dot dot-green"></span>
+                    <span class="db-legend-text">Normal</span>
+                </div>
+                <div class="db-legend-item" title="Above reference range (High)">
+                    <span class="db-legend-dot dot-red"></span>
+                    <span class="db-legend-text">High</span>
+                </div>
+                <div class="db-legend-item" title="Below reference range (Low)">
+                    <span class="db-legend-dot dot-blue"></span>
+                    <span class="db-legend-text">Low</span>
+                </div>
+                <div class="db-legend-item" title="No reference range defined">
+                    <span class="db-legend-dot dot-teal"></span>
+                    <span class="db-legend-text">No Ref Range</span>
+                </div>
+                <div class="db-legend-item db-legend-note">
+                    <span class="db-legend-text" style="color:var(--clr-text-muted); font-style:italic;">
+                        (Bar-end dots: <span style="color:#16A34A; font-weight:600;">Green</span> = going past is even better; <span style="color:#DC2626; font-weight:600;">Red</span> = going past is bad)
+                    </span>
                 </div>
             </div>
 
-            ${abnCnt > 0 ? `
-            <div class="alert-banner high mb-3">
-                <svg class="alert-banner-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
-                <span><strong>${abnCnt} result${abnCnt !== 1 ? 's' : ''}</strong> are outside the reference range from your latest test.</span>
-            </div>` : ''}
+            ${categorySections || `<div class="empty-state" style="padding:48px 16px;">No results for this session.</div>`}
 
-            <div class="flex-between mb-3">
-                <div class="section-title">Latest Results — ${fmtDate(latest.test_date)}</div>
-                <button class="btn btn-ai btn-sm" onclick="App.analyseTest(${latest.id})">
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
-                    AI Analysis
-                </button>
-            </div>
-
-            <div class="card">
-                ${categorySections || `<div class="empty-state" style="padding: 48px 16px;">No results recorded for this session.</div>`}
-            </div>
-
-            <div class="mt-3">
-                <a href="#/history" class="btn btn-ghost btn-full">View All History</a>
+            <div class="db-footer-links">
+                <a href="#/history" class="btn btn-ghost">View All History</a>
+                <a href="#/trends" class="btn btn-ghost">View All Trends</a>
             </div>
         `;
+
+        // Initialise Chart.js charts after render
+        Dashboard.initCharts();
     };
 
     /* ---- History -------------------------------------------------- */
@@ -573,15 +634,9 @@
 
                 <div class="flex-between mb-3">
                     <div class="section-title">${results.length} results</div>
-                    <div class="flex-row">
-                        <button class="btn btn-ai btn-sm" onclick="App.analyseTest(${data.id})">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
-                            Analyse
-                        </button>
-                        <button class="btn btn-icon-only" onclick="App.confirmDeleteTest(${data.id})" title="Delete this session">
-                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6m4-6v6"/><path d="M9 6V4h6v2"/></svg>
-                        </button>
-                    </div>
+                    <button class="btn btn-icon-only" onclick="App.confirmDeleteTest(${data.id})" title="Delete this session">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6m4-6v6"/><path d="M9 6V4h6v2"/></svg>
+                    </button>
                 </div>
 
                 <div class="card">
@@ -693,11 +748,11 @@
             const tableRows = [...pts].reverse().map(p => {
                 const status = resultStatus({ flag: p.flag, value_numeric: p.value, ref_range_low: t.ref_range_low, ref_range_high: t.ref_range_high });
                 return `
-                <tr>
-                    <td>${fmtDate(p.date)}</td>
-                    <td style="font-family:var(--font-mono);font-weight:700;color:var(--clr-${status === 'normal' ? 'normal' : status === 'high' ? 'high' : status === 'low' ? 'low' : 'text-md'})">${fmtVal(p.value, t.decimals ?? 2)}</td>
-                    <td>${esc(t.units || '')}</td>
-                    <td>${statusPill(status)}</td>
+                <tr class="reading-row">
+                    <td class="reading-date">${fmtDate(p.date)}</td>
+                    <td class="reading-value status-${esc(status)}">${fmtVal(p.value, t.decimals ?? 2)}</td>
+                    <td class="reading-units">${esc(t.units || '')}</td>
+                    <td class="reading-status">${statusPill(status)}</td>
                 </tr>`;
             }).join('');
 
@@ -736,16 +791,16 @@
 
                 <div class="card mb-3">
                     <div class="card-header"><div class="card-title">Reading History</div></div>
-                    <table style="width:100%;border-collapse:collapse">
+                    <table class="reading-table">
                         <thead>
-                            <tr style="background:var(--clr-surface)">
-                                <th style="padding:var(--sp-2) var(--sp-4);font-size:var(--text-xs);font-weight:700;text-align:left;color:var(--clr-text-muted);text-transform:uppercase;letter-spacing:.5px">Date</th>
-                                <th style="padding:var(--sp-2) var(--sp-4);font-size:var(--text-xs);font-weight:700;text-align:left;color:var(--clr-text-muted);text-transform:uppercase;letter-spacing:.5px">Value</th>
-                                <th style="padding:var(--sp-2) var(--sp-4);font-size:var(--text-xs);font-weight:700;text-align:left;color:var(--clr-text-muted);text-transform:uppercase;letter-spacing:.5px">Units</th>
-                                <th style="padding:var(--sp-2) var(--sp-4);font-size:var(--text-xs);font-weight:700;text-align:left;color:var(--clr-text-muted);text-transform:uppercase;letter-spacing:.5px">Status</th>
+                            <tr class="reading-head-row">
+                                <th class="reading-th">Date</th>
+                                <th class="reading-th">Value</th>
+                                <th class="reading-th">Units</th>
+                                <th class="reading-th reading-th-status">Status</th>
                             </tr>
                         </thead>
-                        <tbody style="font-size:var(--text-sm)">
+                        <tbody>
                             ${tableRows}
                         </tbody>
                     </table>
@@ -844,6 +899,102 @@
                 ${sections}
             `;
 
+        } catch (err) {
+            contentEl.innerHTML = renderError(err.message);
+        }
+    };
+
+    /* ---- AI Reports History -------------------------------------- */
+
+    /**
+     * Render a single report list item row.
+     * @param {object} r
+     * @returns {string}
+     */
+    const renderReportItem = r => {
+        const typeLabel = r.analysis_type === 'history' ? 'Full History & Trends' : 'Single Session';
+        const dateLabel = r.analysis_type === 'history'
+            ? 'All test sessions'
+            : (r.test_date ? fmtDate(r.test_date) : 'Unknown date');
+        const labLabel = r.lab_name ? ` \u2013 ${r.lab_name}` : '';
+        const created  = r.created_at ? new Date(r.created_at).toLocaleString('en-AU', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+        const costStr  = r.cost_usd != null ? `$${Number(r.cost_usd).toFixed(4)}` : '';
+        const tokStr   = r.tokens_used ? r.tokens_used.toLocaleString() + ' tokens' : '';
+        const modelStr = r.model_name || '';
+
+        return `
+            <div class="report-item">
+                <div class="report-item-body" onclick="App.viewReport(${r.id})">
+                    <div class="report-item-type">${esc(typeLabel)}</div>
+                    <div class="report-item-date">${esc(dateLabel)}${esc(labLabel)}</div>
+                    <div class="report-item-meta">
+                        <span>${esc(created)}</span>
+                        ${modelStr ? `<span class="report-meta-pill">${esc(modelStr)}</span>` : ''}
+                        ${tokStr   ? `<span class="report-meta-pill">${esc(tokStr)}</span>` : ''}
+                        ${costStr  ? `<span class="report-meta-pill">${esc(costStr)}</span>` : ''}
+                    </div>
+                </div>
+                <button class="report-delete-btn" onclick="App.confirmDeleteReport(${r.id})" aria-label="Delete report">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>
+                </button>
+            </div>
+        `;
+    };
+
+    /**
+     * Render the saved AI analysis reports list with generation controls.
+     */
+    Views.reports = async () => {
+        contentEl.innerHTML = renderLoading();
+
+        try {
+            const [data, tests] = await Promise.all([
+                api('api/reports.php', { noCache: true }),
+                api('api/blood-tests.php'),
+            ]);
+            const reports   = data.reports || [];
+            const sessions  = Array.isArray(tests) ? tests : [];
+
+            const testOptions = sessions.map(t =>
+                `<option value="${esc(t.id)}">${fmtDate(t.test_date)} \u2013 ${esc(t.lab_name || 'Unknown lab')}</option>`
+            ).join('');
+
+            const sessionPicker = sessions.length ? `
+                <div class="generate-divider">or analyse a specific session</div>
+                <div class="generate-session-row">
+                    <select class="form-input" id="analyse-session-select">${testOptions}</select>
+                    <button class="btn btn-ai btn-sm" onclick="App.analyseSelectedSession()" style="white-space:nowrap">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
+                        Analyse
+                    </button>
+                </div>` : '';
+
+            const reportsList = reports.length
+                ? `<div class="reports-list card">${reports.map(renderReportItem).join('')}</div>`
+                : `<div class="card card-body reports-empty-state">No saved reports yet. Generate your first analysis above.</div>`;
+
+            contentEl.innerHTML = `
+                <div class="page-header">
+                    <div class="page-title">AI Reports</div>
+                    <div class="page-subtitle">${reports.length} saved ${reports.length === 1 ? 'analysis' : 'analyses'}</div>
+                </div>
+
+                <div class="card card-body mb-3">
+                    <div class="section-title mb-2">Generate New Analysis</div>
+                    <p class="generate-desc">A full history analysis covers all your recorded sessions and identifies trends over time.</p>
+                    <button class="btn btn-ai btn-full" onclick="App.analyseHistory()">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
+                        Full History &amp; Trends Analysis
+                    </button>
+                    <button class="btn btn-ghost btn-full mt-2" onclick="App.copyHistoryForAi()" style="display:flex; align-items:center; justify-content:center; gap:var(--sp-2)">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        Copy Data for AI Prompt
+                    </button>
+                    ${sessionPicker}
+                </div>
+
+                ${reportsList}
+            `;
         } catch (err) {
             contentEl.innerHTML = renderError(err.message);
         }
@@ -1048,6 +1199,264 @@
 
         closeModal: hideModal,
 
+        /** View a stored AI report in the modal. */
+        viewReport: async id => {
+            showModal(`
+                <div class="ai-panel">
+                    <div class="ai-panel-header">
+                        <div class="ai-panel-icon">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
+                        </div>
+                        <div class="ai-panel-header-text">
+                            <div class="ai-panel-title">AI Report</div>
+                            <div class="ai-panel-subtitle">Saved analysis</div>
+                        </div>
+                        <button class="modal-close-btn" onclick="App.closeModal()" aria-label="Close">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </div>
+                    <div class="ai-panel-body" id="ai-body">
+                        <div class="ai-loading">
+                            <div class="spinner" style="border-top-color:var(--clr-ai)"></div>
+                            <div class="ai-loading-text">Loading report…</div>
+                        </div>
+                    </div>
+                </div>
+            `);
+            try {
+                const res = await api(`api/reports.php?id=${id}`, { noCache: true });
+                const body = $('#ai-body');
+                if (!body) return;
+                const r = res.report;
+                const heading = r.analysis_type === 'history'
+                    ? 'Full History Analysis'
+                    : `Test Date: ${fmtDate(r.test_date)}${r.lab_name ? ' · ' + r.lab_name : ''}`;
+                body.innerHTML = `
+                    <div class="ai-report-heading">${esc(heading)}</div>
+                    <div class="ai-content">${renderMarkdown(r.analysis || '')}</div>
+                    <div class="ai-meta-row">
+                        <span>${esc(r.model_name || '')}</span>
+                        <span>${r.tokens_used ? r.tokens_used.toLocaleString() + ' tokens' : ''}</span>
+                        ${r.cost_usd != null ? `<span>$${Number(r.cost_usd).toFixed(4)}</span>` : ''}
+                    </div>
+                    <div class="ai-note-box">
+                        This analysis is provided for general information only and is not a substitute for professional medical advice. Always consult your doctor about your results.
+                    </div>
+                `;
+            } catch (err) {
+                const body = $('#ai-body');
+                if (body) body.innerHTML = renderError(err.message || 'Failed to load report.');
+            }
+        },
+
+        /** Confirm and delete a saved AI report. */
+        confirmDeleteReport: id => {
+            showModal(`
+                <div style="padding:var(--sp-6)">
+                    <div class="card-title" style="margin-bottom:var(--sp-3)">Delete this report?</div>
+                    <p class="text-muted" style="margin-bottom:var(--sp-5)">This will permanently remove the saved AI analysis. This cannot be undone.</p>
+                    <div class="flex-row">
+                        <button class="btn btn-ghost flex-1" onclick="App.closeModal()">Cancel</button>
+                        <button class="btn btn-primary flex-1" style="background:var(--clr-high)" onclick="App.deleteReport(${id})">Delete</button>
+                    </div>
+                </div>
+            `);
+        },
+
+        /** Delete a saved AI report. */
+        deleteReport: async id => {
+            hideModal();
+            try {
+                await api(`api/reports.php?id=${id}`, { method: 'DELETE', noCache: true });
+                bustCache('api/reports.php');
+                location.hash = '#/reports';
+            } catch (err) {
+                toastError(err.message || 'Could not delete report.');
+            }
+        },
+
+        /** Read the session selector and trigger single-session analysis. */
+        analyseSelectedSession: () => {
+            const select = $('#analyse-session-select');
+            const id = select ? parseInt(select.value, 10) : null;
+            if (!id) { toastError('Please select a session.'); return; }
+            App.analyseTest(id);
+        },
+
+        /** Trigger AI analysis for the full test history (all sessions). */
+        analyseHistory: async () => {
+            showModal(`
+                <div class="ai-panel">
+                    <div class="ai-panel-header">
+                        <div class="ai-panel-icon">
+                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
+                        </div>
+                        <div class="ai-panel-header-text">
+                            <div class="ai-panel-title">Full History Analysis</div>
+                            <div class="ai-panel-subtitle">Powered by Gemini – reviewing all sessions &amp; trends</div>
+                        </div>
+                        <button class="modal-close-btn" onclick="App.closeModal()" aria-label="Close">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                    </div>
+                    <div class="ai-panel-body" id="ai-body">
+                        <div class="ai-loading">
+                            <div class="spinner" style="border-top-color:var(--clr-ai)"></div>
+                            <div class="ai-loading-text">Analysing your full history and trends…</div>
+                        </div>
+                    </div>
+                </div>
+            `);
+
+            try {
+                const res  = await api('api/analyse.php', {
+                    method:  'POST',
+                    body:    { blood_test_id: null },
+                    noCache: true,
+                });
+                const body = $('#ai-body');
+                if (!body) return;
+                bustCache('api/reports.php');
+
+                body.innerHTML = `
+                    <div class="ai-report-heading">Full History &amp; Trends Analysis</div>
+                    <div class="ai-content">${renderMarkdown(res.analysis || 'No analysis available.')}</div>
+                    <div class="ai-meta-row">
+                        <span>${esc(res.model || '')}</span>
+                        <span>${res.tokens ? res.tokens.toLocaleString() + ' tokens' : ''}</span>
+                        ${res.cost_usd != null ? `<span>$${Number(res.cost_usd).toFixed(4)}</span>` : ''}
+                    </div>
+                    <div class="ai-note-box">
+                        This analysis is provided for general information only and is not a substitute for professional medical advice. Always consult your doctor about your results.
+                    </div>
+                `;
+            } catch (err) {
+                const body = $('#ai-body');
+                if (body) body.innerHTML = renderError(err.message || 'Analysis failed. Please try again.');
+            }
+        },
+
+        /** Copy the full blood test results history to the clipboard formatted for AI prompts. */
+        copyHistoryForAi: async () => {
+            const btn = document.querySelector('button[onclick="App.copyHistoryForAi()"]');
+            const originalHtml = btn ? btn.innerHTML : '';
+            
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = `<span class="spinner" style="width: 14px; height: 14px; border-width: 2px; border-top-color: var(--clr-primary); margin-right: var(--sp-2); display: inline-block;"></span> Loading...`;
+            }
+
+            try {
+                const [trendsRes, sessionsRes] = await Promise.all([
+                    api('api/trends.php'),
+                    api('api/blood-tests.php')
+                ]);
+
+                const trends = (trendsRes && trendsRes.data) || trendsRes || {};
+                const sessions = (sessionsRes && sessionsRes.data) || sessionsRes || [];
+                
+                const sessionMap = {};
+                if (Array.isArray(sessions)) {
+                    sessions.forEach(s => {
+                        sessionMap[s.id] = s;
+                    });
+                }
+
+                const sessionsGrouped = {};
+
+                Object.values(trends).forEach(categoryTrends => {
+                    if (!Array.isArray(categoryTrends)) return;
+                    categoryTrends.forEach(trend => {
+                        const catName = trend.category || 'Other';
+                        const testName = trend.test_name;
+                        const units = trend.units;
+
+                        if (!Array.isArray(trend.data)) return;
+                        trend.data.forEach(reading => {
+                            const btId = reading.blood_test_id;
+                            if (!sessionsGrouped[btId]) {
+                                const sMeta = sessionMap[btId] || {};
+                                sessionsGrouped[btId] = {
+                                    date: reading.test_date,
+                                    lab: sMeta.lab_name || 'Unknown Laboratory',
+                                    notes: sMeta.notes || '',
+                                    categories: {}
+                                };
+                            }
+                            if (!sessionsGrouped[btId].categories[catName]) {
+                                sessionsGrouped[btId].categories[catName] = [];
+                            }
+                            sessionsGrouped[btId].categories[catName].push({
+                                name: testName,
+                                value: reading.value_text,
+                                units: units,
+                                flag: reading.flag,
+                                ref: reading.ref_range_text
+                            });
+                        });
+                    });
+                });
+
+                const sortedSessions = Object.values(sessionsGrouped).sort((a, b) => a.date.localeCompare(b.date));
+
+                let markdown = '# Blood Test Results History\n\n';
+
+                if (sortedSessions.length === 0) {
+                    markdown += 'No blood test results found.';
+                } else {
+                    sortedSessions.forEach(session => {
+                        markdown += `## Session: ${session.date}\n`;
+                        markdown += `- **Laboratory**: ${session.lab}\n`;
+                        if (session.notes) {
+                            markdown += `- **Notes**: ${session.notes}\n`;
+                        }
+                        markdown += `\n`;
+
+                        Object.keys(session.categories).sort().forEach(cat => {
+                            markdown += `### ${cat}\n`;
+                            session.categories[cat].forEach(r => {
+                                const flagStr = r.flag ? ` (Flag: ${r.flag})` : '';
+                                const refStr = r.ref ? ` [Reference Range: ${r.ref}]` : '';
+                                markdown += `- ${r.name}: ${r.value} ${r.units}${flagStr}${refStr}\n`;
+                            });
+                            markdown += `\n`;
+                        });
+                    });
+                }
+
+                const copyText = async (text) => {
+                    if (navigator.clipboard && window.isSecureContext) {
+                        await navigator.clipboard.writeText(text);
+                    } else {
+                        const textArea = document.createElement("textarea");
+                        textArea.value = text;
+                        textArea.style.position = "fixed";
+                        textArea.style.left = "-9999px";
+                        textArea.style.top = "-9999px";
+                        document.body.appendChild(textArea);
+                        textArea.focus();
+                        textArea.select();
+                        try {
+                            const successful = document.execCommand('copy');
+                            if (!successful) throw new Error('execCommand copy returned false');
+                        } finally {
+                            textArea.remove();
+                        }
+                    }
+                };
+
+                await copyText(markdown);
+                showToast('Full history copied to clipboard!');
+            } catch (err) {
+                toastError(err.message || 'Failed to copy data.');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = originalHtml;
+                }
+            }
+        },
+
         /** Delete a blood test session. */
         deleteTest: async id => {
             hideModal();
@@ -1113,10 +1522,13 @@
                         <div class="ai-panel-icon">
                             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
                         </div>
-                        <div>
+                        <div class="ai-panel-header-text">
                             <div class="ai-panel-title">AI Analysis</div>
                             <div class="ai-panel-subtitle">Powered by Gemini – for informational purposes only</div>
                         </div>
+                        <button class="modal-close-btn" onclick="App.closeModal()" aria-label="Close">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
                     </div>
                     <div class="ai-panel-body" id="ai-body">
                         <div class="ai-loading">
@@ -1135,9 +1547,15 @@
                 });
                 const body = $('#ai-body');
                 if (!body) return;
+                bustCache('api/reports.php');
 
                 body.innerHTML = `
                     <div class="ai-content">${renderMarkdown(res.analysis || 'No analysis available.')}</div>
+                    <div class="ai-meta-row">
+                        <span>${esc(res.model || '')}</span>
+                        <span>${res.tokens ? res.tokens.toLocaleString() + ' tokens' : ''}</span>
+                        ${res.cost_usd != null ? `<span>$${Number(res.cost_usd).toFixed(4)}</span>` : ''}
+                    </div>
                     <div class="ai-note-box">
                         This analysis is provided for general information only and is not a substitute for professional medical advice. Always consult your doctor about your results.
                     </div>
@@ -1153,7 +1571,7 @@
 
     /**
      * Convert a small subset of Markdown to safe HTML.
-     * Handles: ## headings, **bold**, * bullets, line breaks.
+     * Handles: ##/### headings, **bold**, *italic*, bullets, line breaks.
      * All user-facing content is escaped first.
      *
      * @param {string} text
@@ -1180,6 +1598,12 @@
 
             if (!trimmed) {
                 closePara();
+                return;
+            }
+
+            if (/^###\s+/.test(trimmed)) {
+                closePara();
+                out.push(`<h3>${processInline(trimmed.replace(/^###\s+/, ''))}</h3>`);
                 return;
             }
 
@@ -1225,6 +1649,424 @@
             ${link ? `<a href="${esc(link)}" class="btn btn-primary mt-3">${esc(linkLabel || 'Go')}</a>` : ''}
         </div>
     `;
+
+    /* ── Result Card renderer (Dashboard) ───────────────────────── */
+
+    /**
+     * Render a single result card for the dashboard grid.
+     *
+     * @param {object}          r          Result row from the latest test
+     * @param {object|undefined} trendData  Matching trend object from api/trends.php
+     * @returns {string}  HTML string
+     */
+    const renderResultCard = (r, trendData) => {
+        const status   = r.status || resultStatus(r);
+        const val      = r.value_numeric !== null
+            ? fmtVal(r.value_numeric, r.decimals ?? 2)
+            : (r.value_text ? esc(r.value_text) : '&mdash;');
+        const refStr   = fmtRef(r);
+        const hasRef   = r.ref_range_low !== null || r.ref_range_high !== null;
+        const histPts  = trendData?.data || [];
+        const hasTrend = histPts.length >= 2;
+
+        // Historical min/max across all readings for this marker
+        const histVals = histPts.map(p => parseFloat(p.value)).filter(v => !isNaN(v));
+        const histMin  = histVals.length ? Math.min(...histVals) : '';
+        const histMax  = histVals.length ? Math.max(...histVals) : '';
+        const sparkPts = hasTrend ? histPts.slice(-10) : [];
+
+        return `
+        <div class="result-card status-${esc(status)}"
+             onclick="App.goTrend(${esc(JSON.stringify(r.test_code))})"
+             title="View trend for ${esc(r.test_name || r.test_code)}">
+            <div class="result-card-header">
+                <div class="result-card-name">${esc(r.test_name || r.test_code)}</div>
+                ${statusPill(status)}
+            </div>
+            <div class="result-card-value-row">
+                <span class="result-card-value">${val}</span>
+                <span class="result-card-units">${r.units ? esc(r.units) : ''}</span>
+            </div>
+            <div class="result-card-ref">${refStr ? 'Ref: ' + refStr + (r.units ? ' ' + esc(r.units) : '') : '&nbsp;'}</div>
+            <div class="result-card-bullet-wrap">
+                ${hasRef && r.value_numeric !== null ? `<canvas class="bullet-canvas" height="40"
+                    data-value="${r.value_numeric}"
+                    data-low="${r.ref_range_low ?? ''}"
+                    data-high="${r.ref_range_high ?? ''}"
+                    data-hist-min="${histMin}"
+                    data-hist-max="${histMax}"
+                    data-direction="${r.direction ?? 'range'}"></canvas>` : '<div class="result-card-no-chart"></div>'}
+            </div>
+            <div class="result-card-spark-wrap">
+                ${hasTrend ? `<canvas class="spark-canvas" height="96"
+                    data-points='${esc(JSON.stringify(sparkPts))}'
+                    data-low="${trendData?.ref_range_low ?? ''}"
+                    data-high="${trendData?.ref_range_high ?? ''}"></canvas>` : '<div class="result-card-no-chart"></div>'}
+            </div>
+            <div class="result-card-footer">
+                <span class="result-card-readings">${hasTrend ? histPts.length + ' reading' + (histPts.length !== 1 ? 's' : '') : 'First reading'}</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg>
+            </div>
+        </div>`;
+    };
+
+    /* ── Dashboard Chart Manager (Chart.js) ──────────────────────── */
+
+    /**
+     * Manages Chart.js chart instances on the dashboard.
+     * Instances are pushed into dashCharts[] and destroyed automatically
+     * by the router on each navigation.
+     */
+    const Dashboard = {
+
+        /** Initialise all bullet bars and sparklines in the current view. */
+        initCharts() {
+            $$('.bullet-canvas', contentEl).forEach(canvas => {
+                const value     = canvas.dataset.value     !== '' ? parseFloat(canvas.dataset.value)     : null;
+                const refLow    = canvas.dataset.low       !== '' ? parseFloat(canvas.dataset.low)       : null;
+                const refHigh   = canvas.dataset.high      !== '' ? parseFloat(canvas.dataset.high)      : null;
+                const histMin   = canvas.dataset.histMin   !== '' ? parseFloat(canvas.dataset.histMin)   : null;
+                const histMax   = canvas.dataset.histMax   !== '' ? parseFloat(canvas.dataset.histMax)   : null;
+                const direction = canvas.dataset.direction || 'range';
+                const chart     = this.createBulletChart(canvas, value, refLow, refHigh, histMin, histMax, direction);
+                if (chart) dashCharts.push(chart);
+            });
+
+            $$('.spark-canvas', contentEl).forEach(canvas => {
+                const pts     = JSON.parse(canvas.dataset.points || '[]');
+                const refLow  = canvas.dataset.low  !== '' ? parseFloat(canvas.dataset.low)  : null;
+                const refHigh = canvas.dataset.high !== '' ? parseFloat(canvas.dataset.high) : null;
+                const chart   = this.createSparkline(canvas, pts, refLow, refHigh);
+                if (chart) dashCharts.push(chart);
+            });
+        },
+
+        /**
+         * Draw a rounded rectangle path on a 2d context.
+         * Uses arcTo for broad browser compatibility.
+         */
+        roundRect(ctx, x, y, w, h, r) {
+            if (w < 2 * r) r = w / 2;
+            if (h < 2 * r) r = h / 2;
+            if (w <= 0 || h <= 0) return;
+            ctx.beginPath();
+            ctx.moveTo(x + r, y);
+            ctx.arcTo(x + w, y,     x + w, y + h, r);
+            ctx.arcTo(x + w, y + h, x,     y + h, r);
+            ctx.arcTo(x,     y + h, x,     y,     r);
+            ctx.arcTo(x,     y,     x + w, y,     r);
+            ctx.closePath();
+        },
+
+        /**
+         * Create a horizontal bullet bar chart using Chart.js.
+         * Draws three overlapping layers via an afterDraw plugin:
+         *   - Grey band: historical min/max across all readings
+         *   - Green band: lab reference range
+         *   - Coloured dot: current reading value
+         *
+         * @param {HTMLCanvasElement} canvas
+         * @param {number|null} value
+         * @param {number|null} refLow
+         * @param {number|null} refHigh
+         * @param {number|null} histMin
+         * @param {number|null} histMax
+         * @returns {Chart|null}
+         */
+        createBulletChart(canvas, value, refLow, refHigh, histMin, histMax, direction) {
+            if (value === null || isNaN(value)) return null;
+
+            // Calculate display range from all known values
+            const allVals = [value];
+            if (refLow  !== null && !isNaN(refLow))  allVals.push(refLow);
+            if (refHigh !== null && !isNaN(refHigh)) allVals.push(refHigh);
+            if (histMin !== null && !isNaN(histMin)) allVals.push(histMin);
+            if (histMax !== null && !isNaN(histMax)) allVals.push(histMax);
+
+            const rawMin = Math.min(...allVals);
+            const rawMax = Math.max(...allVals);
+            const spread = rawMax - rawMin || Math.abs(value) * 0.2 || 1;
+            const pad    = spread * 0.18;
+            const xMin   = rawMin - pad;
+            const xMax   = rawMax + pad;
+
+            // Status-based dot colour
+            let dotClr = '#17B0BD';
+            if      (refHigh !== null && value > refHigh) dotClr = '#DC2626';
+            else if (refLow  !== null && value < refLow)  dotClr = '#2563EB';
+            else if (refLow  !== null || refHigh !== null) dotClr = '#16A34A';
+
+            // Capture all variables needed inside the plugin closure
+            const self = this;
+            const cv   = value;
+            const rLo  = refLow;
+            const rHi  = refHigh;
+            const hMin = histMin;
+            const hMax = histMax;
+            const dc   = dotClr;
+            const dir  = direction;
+
+            return new Chart(canvas, {
+                type: 'bar',
+                data: {
+                    // Invisible placeholder keeps Chart.js happy and defines the x scale
+                    labels: [''],
+                    datasets: [{
+                        data: [[xMin, xMax]],
+                        backgroundColor: 'transparent',
+                        borderColor: 'transparent',
+                        barThickness: 1,
+                    }],
+                },
+                plugins: [{
+                    id: 'bulletDraw',
+                    afterDraw(chart) {
+                        const ctx    = chart.ctx;
+                        const xScale = chart.scales.x;
+                        if (!xScale) return;
+                        const area = chart.chartArea;
+                        const yMid = area.top + (area.bottom - area.top) / 2;
+
+                        // Layer 1: historical range band (tallest, lightest)
+                        if (hMin !== null && hMax !== null && !isNaN(hMin) && !isNaN(hMax) && hMin !== hMax) {
+                            const x1 = xScale.getPixelForValue(hMin);
+                            const x2 = xScale.getPixelForValue(hMax);
+                            ctx.save();
+                            self.roundRect(ctx, x1, yMid - 12, x2 - x1, 24, 5);
+                            ctx.fillStyle   = 'rgba(148,163,184,0.22)';
+                            ctx.fill();
+                            ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+                            ctx.lineWidth   = 1;
+                            ctx.stroke();
+                            ctx.restore();
+                        }
+
+                        // Layer 2: reference range band (narrower, solid green)
+                        if (rLo !== null || rHi !== null) {
+                            const rx1 = xScale.getPixelForValue(rLo ?? xMin);
+                            const rx2 = xScale.getPixelForValue(rHi ?? xMax);
+                            ctx.save();
+                            self.roundRect(ctx, rx1, yMid - 7, rx2 - rx1, 14, 4);
+                            ctx.fillStyle   = 'rgba(22, 163, 74, 0.18)';
+                            ctx.fill();
+                            ctx.strokeStyle = 'rgba(22, 163, 74, 0.50)';
+                            ctx.lineWidth   = 1;
+                            ctx.stroke();
+
+                            // Layer 2b: dots at each end to indicate direction of better (green) vs worse (red)
+                            const drawDot = (x, color) => {
+                                ctx.beginPath();
+                                ctx.arc(x, yMid, 8, 0, Math.PI * 2);
+                                ctx.fillStyle = color;
+                                ctx.fill();
+                                ctx.strokeStyle = '#ffffff';
+                                ctx.lineWidth = 1.5;
+                                ctx.stroke();
+                            };
+
+                            if (dir === 'lower') {
+                                drawDot(rx1, '#16A34A'); // Green for better (low)
+                                drawDot(rx2, '#DC2626'); // Red for worse (high)
+                            } else if (dir === 'higher') {
+                                drawDot(rx1, '#DC2626'); // Red for worse (low)
+                                drawDot(rx2, '#16A34A'); // Green for better (high)
+                            } else {
+                                // Standard range: both ends are boundaries where going past is bad (red)
+                                if (rLo !== null) drawDot(rx1, '#DC2626');
+                                if (rHi !== null) drawDot(rx2, '#DC2626');
+                            }
+
+                            ctx.restore();
+                        }
+
+                        // Layer 3: current value dot
+                        const xPx = xScale.getPixelForValue(cv);
+                        ctx.save();
+                        ctx.shadowColor = dc + '55';
+                        ctx.shadowBlur  = 5;
+                        ctx.beginPath();
+                        ctx.arc(xPx, yMid, 9, 0, Math.PI * 2);
+                        ctx.fillStyle   = '#ffffff';
+                        ctx.fill();
+                        ctx.shadowBlur  = 0;
+                        ctx.strokeStyle = dc;
+                        ctx.lineWidth   = 2.5;
+                        ctx.stroke();
+                        ctx.beginPath();
+                        ctx.arc(xPx, yMid, 4.5, 0, Math.PI * 2);
+                        ctx.fillStyle = dc;
+                        ctx.fill();
+                        ctx.restore();
+                    },
+                }],
+                options: {
+                    indexAxis: 'y',
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: { duration: 300 },
+                    plugins: {
+                        legend:  { display: false },
+                        tooltip: { enabled: false },
+                    },
+                    scales: {
+                        x: {
+                            min:  xMin,
+                            max:  xMax,
+                            grid: { color: 'rgba(0,0,0,0.05)', drawTicks: false },
+                            border: { display: false },
+                            ticks: {
+                                color: '#94A3B8',
+                                font:  { size: 9 },
+                                maxTicksLimit: 5,
+                                padding: 2,
+                            },
+                        },
+                        y: { display: false },
+                    },
+                    layout: { padding: { top: 8, bottom: 2, left: 4, right: 4 } },
+                },
+            });
+        },
+
+        /**
+         * Create a compact sparkline trend chart using Chart.js.
+         * Renders a reference range fill band (if available) and a colour-coded trend line.
+         *
+         * @param {HTMLCanvasElement} canvas
+         * @param {Array<{date:string, value:number, flag:string}>} pts
+         * @param {number|null} refLow
+         * @param {number|null} refHigh
+         * @returns {Chart|null}
+         */
+        createSparkline(canvas, pts, refLow, refHigh) {
+            if (!pts || pts.length < 2) return null;
+
+            const dataPoints = pts.map(p => {
+                const d = new Date(p.date + 'T00:00:00');
+                return {
+                    x: d.getTime(),
+                    y: parseFloat(p.value)
+                };
+            });
+
+            const timestamps = dataPoints.map(pt => pt.x);
+            const minTime = Math.min(...timestamps);
+            const maxTime = Math.max(...timestamps);
+
+            const datasets = [];
+
+            // Reference range fill (two boundary lines with fill between them)
+            if (refLow !== null && !isNaN(refLow) && refHigh !== null && !isNaN(refHigh)) {
+                datasets.push({
+                    label: 'Ref High',
+                    data:  dataPoints.map(pt => ({ x: pt.x, y: refHigh })),
+                    borderColor:     'transparent',
+                    backgroundColor: 'rgba(22,163,74,0.10)',
+                    fill: '+1',
+                    pointRadius: 0,
+                    tension: 0,
+                    borderWidth: 0,
+                });
+                datasets.push({
+                    label: 'Ref Low',
+                    data:  dataPoints.map(pt => ({ x: pt.x, y: refLow })),
+                    borderColor:     'rgba(22,163,74,0.40)',
+                    backgroundColor: 'transparent',
+                    fill: false,
+                    pointRadius: 0,
+                    tension: 0,
+                    borderDash:  [4, 4],
+                    borderWidth: 1,
+                });
+            }
+
+            // Colour-coded data points
+            const ptColors = dataPoints.map(pt => {
+                const v = pt.y;
+                if (refHigh !== null && !isNaN(refHigh) && v > refHigh) return '#DC2626';
+                if (refLow  !== null && !isNaN(refLow)  && v < refLow)  return '#2563EB';
+                if (refLow  !== null || refHigh !== null) return '#16A34A';
+                return '#17B0BD';
+            });
+
+            datasets.push({
+                label: 'Value',
+                data:  dataPoints,
+                borderColor:          '#17B0BD',
+                backgroundColor:      'transparent',
+                pointBackgroundColor: '#ffffff',
+                pointBorderColor:     ptColors,
+                pointBorderWidth:     1.5,
+                pointRadius:          3,
+                pointHoverRadius:     5,
+                tension:     0.35,
+                fill:        false,
+                borderWidth: 1.5,
+            });
+
+            return new Chart(canvas, {
+                type: 'line',
+                data: { datasets },
+                options: {
+                    responsive:          true,
+                    maintainAspectRatio: false,
+                    animation:           { duration: 300 },
+                    plugins: {
+                        legend: { display: false },
+                        tooltip: {
+                            mode:      'index',
+                            intersect: false,
+                            filter:    item => item.dataset.label === 'Value',
+                            callbacks: {
+                                title: tooltipItems => {
+                                    if (!tooltipItems.length) return '';
+                                    const timestamp = tooltipItems[0].parsed.x;
+                                    const d = new Date(timestamp);
+                                    return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
+                                },
+                                label: ctx => ctx.parsed.y != null ? String(ctx.parsed.y) : null,
+                            },
+                            backgroundColor: 'rgba(13,59,102,0.92)',
+                            padding:         8,
+                            cornerRadius:    6,
+                            titleFont: { size: 10 },
+                            bodyFont:  { size: 11, weight: '700' },
+                        },
+                    },
+                    scales: {
+                        x: {
+                            type: 'linear',
+                            min: minTime,
+                            max: maxTime,
+                            grid:   { display: false },
+                            border: { display: false },
+                            ticks:  {
+                                color: '#94A3B8',
+                                font:  { size: 9 },
+                                maxTicksLimit: 4,
+                                maxRotation:   0,
+                                callback: function(value) {
+                                    const d = new Date(value);
+                                    return d.toLocaleDateString('en-AU', { month: 'short', year: 'numeric' });
+                                }
+                            },
+                        },
+                        y: {
+                            grid:   { color: 'rgba(0,0,0,0.04)', drawTicks: false },
+                            border: { display: false },
+                            ticks:  {
+                                color: '#94A3B8',
+                                font:  { size: 9 },
+                                maxTicksLimit: 3,
+                                padding: 3,
+                            },
+                        },
+                    },
+                    layout: { padding: { top: 4, bottom: 2, left: 2, right: 6 } },
+                },
+            });
+        },
+    };
 
     /* ── MiniChart – canvas trend renderer ───────────────────────── */
 
