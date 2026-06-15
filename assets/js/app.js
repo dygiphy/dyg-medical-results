@@ -407,8 +407,63 @@
     /* ---- Dashboard ------------------------------------------------ */
 
     /**
-     * Render the dashboard view - wide grid layout with Chart.js inline charts.
-     * Fetches trend data in parallel to power sparklines and bullet-bar charts.
+     * Flatten grouped trend data into one dashboard row per recorded test code.
+     *
+     * @param {object|null} trendsData  Response from api/trends.php.
+     * @returns {Array<object>}
+     */
+    const buildDashboardResultsFromTrends = trendsData => {
+        if (!trendsData || typeof trendsData !== 'object') {
+            return [];
+        }
+
+        const rows = [];
+
+        Object.values(trendsData).forEach(tests => {
+            if (!Array.isArray(tests)) {
+                return;
+            }
+
+            tests.forEach(test => {
+                const points = Array.isArray(test.data) ? test.data : [];
+                const latest = points.length ? points[points.length - 1] : null;
+                if (!latest) {
+                    return;
+                }
+
+                rows.push({
+                    blood_test_id: latest.blood_test_id,
+                    test_date: latest.test_date || latest.date,
+                    test_code: test.test_code,
+                    test_name: test.test_name,
+                    short_name: test.short_name,
+                    category: test.category || 'Other',
+                    sort_order: test.sort_order ?? 999,
+                    value_numeric: latest.value_numeric ?? latest.value ?? null,
+                    value_text: latest.value_text,
+                    flag: latest.flag ?? '',
+                    ref_range_low: latest.ref_range_low ?? test.ref_range_low ?? null,
+                    ref_range_high: latest.ref_range_high ?? test.ref_range_high ?? null,
+                    ref_range_text: latest.ref_range_text ?? test.ref_range_text ?? '',
+                    units: latest.units ?? test.units ?? '',
+                    decimals: test.decimals ?? 2,
+                    direction: test.direction ?? 'range',
+                    status: latest.status || resultStatus({
+                        flag: latest.flag ?? '',
+                        value_numeric: latest.value_numeric ?? latest.value ?? null,
+                        ref_range_low: latest.ref_range_low ?? test.ref_range_low ?? null,
+                        ref_range_high: latest.ref_range_high ?? test.ref_range_high ?? null,
+                    }),
+                });
+            });
+        });
+
+        return rows;
+    };
+
+    /**
+     * Render the dashboard view with one card for every recorded test code.
+     * Fetches trend data to power the card list, sparklines and bullet-bar charts.
      */
     Views.home = async () => {
         contentEl.classList.add('dashboard-view');
@@ -417,27 +472,35 @@
 
         let latest     = App.latestTest;
         let trendsData = null;
+        let testList   = App.testList || [];
 
         contentEl.innerHTML = renderLoading();
 
         try {
-            const testFetch = latest
-                ? Promise.resolve(latest)
-                : api('api/blood-tests.php').then(tests => {
-                    if (!tests || !tests.length) return null;
-                    return api(`api/blood-tests.php?id=${tests[0].id}`);
-                });
+            const testListFetch = testList.length
+                ? Promise.resolve(testList)
+                : api('api/blood-tests.php');
 
-            [latest, trendsData] = await Promise.all([
-                testFetch,
+            [testList, trendsData] = await Promise.all([
+                testListFetch,
                 api('api/trends.php').catch(() => null),
             ]);
+
+            App.testList = testList;
+
+            if (!latest && testList && testList.length) {
+                latest = await api(`api/blood-tests.php?id=${testList[0].id}`);
+                App.latestTest = latest;
+            }
         } catch (err) {
             contentEl.innerHTML = renderError(err.message);
             return;
         }
 
-        if (!latest) {
+        const dashboardResults = buildDashboardResultsFromTrends(trendsData);
+        const results = dashboardResults.length ? dashboardResults : (latest?.results || []);
+
+        if (!results.length) {
             contentEl.innerHTML = renderEmpty(
                 'No Results Yet',
                 'Add your first blood test to get started.',
@@ -455,7 +518,6 @@
             });
         }
 
-        const results  = latest.results || [];
         const abnormal = results.filter(r => {
             const s = r.status || resultStatus(r);
             return s !== 'normal' && s !== 'unknown';
@@ -463,6 +525,9 @@
         const abnCnt   = abnormal.length;
         const totalCnt = results.length;
         const groups   = groupByCategory(results);
+        const latestLabel = latest
+            ? `${fmtDate(latest.test_date)}${latest.lab_name ? ' &middot; ' + esc(latest.lab_name) : ''}`
+            : 'All history';
         const abnormalLinks = abnormal.map(r => `
             <a class="db-alert-card-link" href="#result-${esc(attrSlug(r.test_code || r.test_name || 'test'))}">
                 ${esc(r.test_name || r.test_code)}
@@ -482,16 +547,16 @@
             <div class="db-page-header">
                 <div>
                     <div class="page-title">Dashboard</div>
-                    <div class="page-subtitle">Latest: ${fmtDate(latest.test_date)}${latest.lab_name ? ' &middot; ' + esc(latest.lab_name) : ''}</div>
+                    <div class="page-subtitle">Latest readings across all recorded history</div>
                 </div>
                 <a href="#/add" class="btn btn-accent btn-sm">+ Add</a>
             </div>
 
             <div class="db-summary-bar">
                 <div class="db-stat-card">
-                    <div class="db-stat-label">Results</div>
+                    <div class="db-stat-label">Markers</div>
                     <div class="db-stat-value">${totalCnt}</div>
-                    <div class="db-stat-sub">${esc(latest.lab_name || 'Unknown lab')}</div>
+                    <div class="db-stat-sub">${testList.length} session${testList.length === 1 ? '' : 's'}</div>
                 </div>
                 <div class="db-stat-card">
                     <div class="db-stat-label">Out of Range</div>
@@ -499,9 +564,9 @@
                     <div class="db-stat-sub">${abnCnt === 0 ? 'All normal' : 'Needs attention'}</div>
                 </div>
                 <div class="db-stat-card">
-                    <div class="db-stat-label">Test Date</div>
-                    <div class="db-stat-date">${fmtDate(latest.test_date)}</div>
-                    <div class="db-stat-sub">${latest.referring_doctor ? esc(latest.referring_doctor) : 'No doctor recorded'}</div>
+                    <div class="db-stat-label">Latest Session</div>
+                    <div class="db-stat-date">${latest ? fmtDate(latest.test_date) : 'No date'}</div>
+                    <div class="db-stat-sub">${latestLabel}</div>
                 </div>
                 ${abnCnt > 0 ? `
                 <div class="db-alert-inline db-alert-high">
@@ -529,7 +594,7 @@
                 <div class="db-filter-count" id="dashboard-filter-count">${totalCnt} results</div>
             </div>
 
-            ${categorySections || `<div class="empty-state" style="padding:48px 16px;">No results for this session.</div>`}
+            ${categorySections || `<div class="empty-state" style="padding:48px 16px;">No recorded results.</div>`}
 
             <div class="empty-state db-filter-empty" id="dashboard-filter-empty" hidden>No matching tests.</div>
 
