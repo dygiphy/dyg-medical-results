@@ -98,7 +98,8 @@
      * @returns {Promise<any>}
      */
     const api = async (url, { method = 'GET', body = null, noCache = false } = {}) => {
-        const cacheKey = 'hv_' + url;
+        const cacheVersion = App.config?.cache_version || App.config?.version || '1';
+        const cacheKey = `hv_${cacheVersion}_${url}`;
 
         if (method === 'GET' && !noCache) {
             const cached = sessionStorage.getItem(cacheKey);
@@ -144,7 +145,10 @@
     };
 
     /** Invalidate a cached API response so the next GET is fresh. */
-    const bustCache = url => sessionStorage.removeItem('hv_' + url);
+    const bustCache = url => {
+        const cacheVersion = App.config?.cache_version || App.config?.version || '1';
+        sessionStorage.removeItem(`hv_${cacheVersion}_${url}`);
+    };
 
     /* ── Toast ───────────────────────────────────────────────────── */
 

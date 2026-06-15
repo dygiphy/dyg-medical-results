@@ -22,6 +22,10 @@ $db     = getDb();
 $latestTest  = null;
 $testList    = [];
 $errorMsg    = null;
+$cssV = file_exists(__DIR__ . '/assets/css/app.css') ? filemtime(__DIR__ . '/assets/css/app.css') : 1;
+$jsV  = file_exists(__DIR__ . '/assets/js/app.js')  ? filemtime(__DIR__ . '/assets/js/app.js')  : 1;
+$encyclopediaV = file_exists(__DIR__ . '/includes/encyclopedia.php') ? filemtime(__DIR__ . '/includes/encyclopedia.php') : 1;
+$cacheVersion = implode('.', [APP_VERSION, $jsV, $encyclopediaV]);
 
 try {
     $testList   = getBloodTestList($db, $userId);
@@ -40,14 +44,12 @@ $appData = json_encode([
     'latestTest'  => $latestTest,
     'testList'    => $testList,
     'config'      => [
-        'base_url' => BASE_URL,
-        'version'  => APP_VERSION,
+        'base_url'      => BASE_URL,
+        'version'       => APP_VERSION,
+        'cache_version' => $cacheVersion,
     ],
     'error'       => $errorMsg,
 ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-
-$cssV = file_exists(__DIR__ . '/assets/css/app.css') ? filemtime(__DIR__ . '/assets/css/app.css') : 1;
-$jsV  = file_exists(__DIR__ . '/assets/js/app.js')  ? filemtime(__DIR__ . '/assets/js/app.js')  : 1;
 ?>
 <!DOCTYPE html>
 <html lang="en-AU">
