@@ -2042,6 +2042,7 @@
                                 drawOnChartArea: false,
                                 drawTicks: true,
                                 color: 'rgba(0, 0, 0, 0.08)',
+                                tickColor: 'rgba(0, 0, 0, 0.15)',
                                 tickLength: 4
                             },
                             border: {
@@ -2069,7 +2070,7 @@
                                     if (d.getMonth() === 0) {
                                         return d.getFullYear().toString().slice(-2);
                                     }
-                                    return '';
+                                    return ' ';
                                 }
                             },
                         },
