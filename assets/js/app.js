@@ -1945,7 +1945,8 @@
                 const d = new Date(p.date + 'T00:00:00');
                 return {
                     x: d.getTime(),
-                    y: parseFloat(p.value)
+                    y: parseFloat(p.value),
+                    date: d,
                 };
             });
 
@@ -2039,6 +2040,7 @@
                             min: minTime,
                             max: maxTime,
                             bounds: 'data',
+                            offset: false,
                             grid: {
                                 drawOnChartArea: false,
                                 drawTicks: true,
@@ -2051,30 +2053,40 @@
                                 color: 'rgba(0, 0, 0, 0.15)'
                             },
                             afterBuildTicks: function(scale) {
-                                const startYear = new Date(minTime).getFullYear();
-                                const endYear = new Date(maxTime).getFullYear();
-                                const ticks = [];
-                                for (let y = startYear; y <= endYear; y++) {
-                                    for (let m = 0; m < 12; m++) {
-                                        ticks.push(new Date(y, m, 1).getTime());
-                                    }
+                                const start = new Date(minTime);
+                                start.setDate(1);
+                                start.setHours(0, 0, 0, 0);
+
+                                if (start.getTime() < minTime) {
+                                    start.setMonth(start.getMonth() + 1);
                                 }
-                                ticks.push(new Date(endYear + 1, 0, 1).getTime());
+
+                                const ticks = [{ value: minTime }];
+                                const cursor = new Date(start.getTime());
+
+                                while (cursor.getTime() < maxTime) {
+                                    ticks.push({ value: cursor.getTime() });
+                                    cursor.setMonth(cursor.getMonth() + 1);
+                                }
+
+                                if (ticks[ticks.length - 1]?.value !== maxTime) {
+                                    ticks.push({ value: maxTime });
+                                }
+
                                 scale.ticks.length = 0;
-                                ticks.forEach(v => {
-                                    scale.ticks.push({ value: v });
-                                });
+                                ticks.forEach(tick => scale.ticks.push(tick));
                             },
                             ticks: {
                                 color: '#6B7F93',
                                 font: { size: 9 },
                                 maxRotation: 0,
+                                padding: 2,
                                 callback: function(value) {
                                     const d = new Date(value);
-                                    if (d.getMonth() === 0) {
+                                    if (value === minTime || value === maxTime || d.getMonth() === 0) {
                                         return d.getFullYear().toString().slice(-2);
                                     }
-                                    return ' ';
+                                    return '';
                                 }
                             }
                         },
