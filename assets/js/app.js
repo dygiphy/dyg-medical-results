@@ -2063,7 +2063,7 @@
                             },
                         },
                     },
-                    layout: { padding: { top: 4, bottom: 2, left: 0, right: 0 } },
+                    layout: { padding: { top: 4, bottom: 2, left: 10, right: 10 } },
                 },
             });
         },
