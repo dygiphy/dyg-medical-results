@@ -1912,10 +1912,10 @@
                         x: {
                             min:  xMin,
                             max:  xMax,
-                            grid: { color: 'rgba(0,0,0,0.05)', drawTicks: false },
+                            grid: { color: 'rgba(0,0,0,0.12)', drawTicks: false },
                             border: { display: false },
                             ticks: {
-                                color: '#94A3B8',
+                                color: '#475569',
                                 font:  { size: 9 },
                                 maxTicksLimit: 5,
                                 padding: 2,
@@ -2042,7 +2042,7 @@
                             grid: { display: false },
                             border: { display: false },
                             ticks: {
-                                color: '#94A3B8',
+                                color: '#475569',
                                 font: { size: 9 },
                                 maxTicksLimit: 3,
                                 maxRotation: 0,
@@ -2053,10 +2053,10 @@
                             }
                         },
                         y: {
-                            grid:   { color: 'rgba(0,0,0,0.04)', drawTicks: false },
+                            grid:   { color: 'rgba(0,0,0,0.10)', drawTicks: false },
                             border: { display: false },
                             ticks:  {
-                                color: '#94A3B8',
+                                color: '#475569',
                                 font:  { size: 9 },
                                 maxTicksLimit: 3,
                                 padding: 3,
