@@ -722,6 +722,23 @@ button { cursor: pointer; font-family: inherit; }
 }
 
 /* ── Encyclopedia ───────────────────────────────────────────────── */
+.test-about {
+    display: grid;
+    gap: var(--sp-3);
+}
+
+.test-about-section {
+    display: grid;
+    gap: var(--sp-1);
+}
+
+.test-about-text {
+    color: var(--clr-text-md);
+    font-size: var(--text-sm);
+    line-height: 1.7;
+    margin: 0;
+}
+
 .enc-item {
     background: var(--clr-card);
     border-radius: var(--radius-md);
@@ -819,6 +836,10 @@ button { cursor: pointer; font-family: inherit; }
     color: var(--clr-text-md);
     border: 1px solid var(--clr-border);
     margin-top: var(--sp-2);
+}
+
+.enc-range-spaced {
+    margin-top: var(--sp-3);
 }
 
 .enc-status-grid {

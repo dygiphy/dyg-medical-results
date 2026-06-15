@@ -789,9 +789,27 @@
                 <div class="card mb-3">
                     <div class="card-header"><div class="card-title">About this test</div></div>
                     <div class="card-body">
-                        <p class="text-sm" style="color:var(--clr-text-md);line-height:1.7">${esc(t.description)}</p>
+                        <div class="test-about">
+                            <p class="test-about-text">${esc(t.description)}</p>
+                            ${t.what_shows ? `
+                            <div class="test-about-section">
+                                <div class="enc-section-title">What it can tell you</div>
+                                <p class="test-about-text">${esc(t.what_shows)}</p>
+                            </div>` : ''}
+                            ${t.why_done ? `
+                            <div class="test-about-section">
+                                <div class="enc-section-title">Why it may be tested</div>
+                                <p class="test-about-text">${esc(t.why_done)}</p>
+                            </div>` : ''}
+                            ${(t.low_meaning || t.high_meaning) ? `
+                            <div class="test-about-section">
+                                <div class="enc-section-title">When results are outside range</div>
+                                ${t.low_meaning ? `<p class="test-about-text"><strong>Low:</strong> ${esc(t.low_meaning)}</p>` : ''}
+                                ${t.high_meaning ? `<p class="test-about-text"><strong>High:</strong> ${esc(t.high_meaning)}</p>` : ''}
+                            </div>` : ''}
+                        </div>
                         ${t.ref_range_low !== null || t.ref_range_high !== null ? `
-                        <div class="enc-range" style="margin-top:var(--sp-3)">
+                        <div class="enc-range enc-range-spaced">
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--clr-normal)" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                             Reference range: ${fmtRef({ ref_range_low: t.ref_range_low, ref_range_high: t.ref_range_high, ref_range_text: t.ref_range_text })} ${t.units ? esc(t.units) : ''}
                         </div>` : ''}
@@ -870,6 +888,11 @@
                             <div class="enc-section">
                                 <div class="enc-section-title">What it is</div>
                                 <div class="enc-section-text">${esc(t.description)}</div>
+                            </div>` : ''}
+                            ${t.what_shows ? `
+                            <div class="enc-section">
+                                <div class="enc-section-title">What it can tell you</div>
+                                <div class="enc-section-text">${esc(t.what_shows)}</div>
                             </div>` : ''}
                             ${t.why_done ? `
                             <div class="enc-section">
