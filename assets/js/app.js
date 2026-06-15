@@ -2088,7 +2088,7 @@
                             },
                         },
                     },
-                    layout: { padding: { top: 4, bottom: 2, left: 2, right: 6 } },
+                    layout: { padding: { top: 4, bottom: 2, left: 0, right: 0 } },
                 },
             });
         },

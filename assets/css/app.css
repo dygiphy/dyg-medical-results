@@ -1803,7 +1803,6 @@ button { cursor: pointer; font-family: inherit; }
 .result-card {
     background: var(--clr-card);
     border: 1px solid var(--clr-border-light);
-    border-left: 3px solid var(--clr-border);
     border-radius: var(--radius-lg);
     box-shadow: var(--shadow-sm);
     padding: var(--sp-3) var(--sp-4);
@@ -1819,10 +1818,6 @@ button { cursor: pointer; font-family: inherit; }
     box-shadow: var(--shadow-md);
     transform: translateY(-2px);
 }
-
-.result-card.status-high   { border-left-color: var(--clr-high); }
-.result-card.status-low    { border-left-color: var(--clr-low); }
-.result-card.status-normal { border-left-color: var(--clr-normal); }
 
 .result-card-header {
     display: flex;
@@ -1880,6 +1875,8 @@ button { cursor: pointer; font-family: inherit; }
 .result-card-spark-wrap {
     height: 96px;
     position: relative;
+    margin-left: calc(-1 * var(--sp-4));
+    margin-right: calc(-1 * var(--sp-4));
 }
 
 .result-card-no-chart {
