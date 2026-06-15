@@ -2059,7 +2059,10 @@
                                     }
                                 }
                                 ticks.push(new Date(endYear + 1, 0, 1).getTime());
-                                scale.ticks = ticks.map(v => ({ value: v }));
+                                scale.ticks.length = 0;
+                                ticks.forEach(v => {
+                                    scale.ticks.push({ value: v });
+                                });
                             },
                             ticks:  {
                                 color: '#94A3B8',
