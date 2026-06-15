@@ -2038,8 +2038,16 @@
                             type: 'linear',
                             min: minTime,
                             max: maxTime,
-                            grid:   { display: false },
-                            border: { display: false },
+                            grid: {
+                                drawOnChartArea: false,
+                                drawTicks: true,
+                                color: 'rgba(0, 0, 0, 0.08)',
+                                tickLength: 4
+                            },
+                            border: {
+                                display: true,
+                                color: 'rgba(0, 0, 0, 0.08)'
+                            },
                             afterBuildTicks: function(scale) {
                                 const startYear = new Date(minTime).getFullYear();
                                 const endYear = new Date(maxTime).getFullYear();
