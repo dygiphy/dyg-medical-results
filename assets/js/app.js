@@ -1620,9 +1620,6 @@
                 const markdown = [
                     '# Full History AI Prompt',
                     '',
-                    `Model: ${res.model || getAiReportModel()}`,
-                    `Thinking level: ${res.thinking_level || getAiThinkingLevel()}`,
-                    '',
                     '## System Prompt',
                     res.system_prompt || '',
                     '',
