@@ -15,6 +15,12 @@
     /** Global cache: key → Promise (so duplicate in-flight requests collapse) */
     const Cache = {};
 
+    /** Prefix used for cached API responses in this browser tab. */
+    const API_CACHE_PREFIX = 'hv_api_';
+
+    /** Storage key for the user id tied to the current API cache entries. */
+    const API_CACHE_USER_KEY = 'healthvault_api_cache_user_id';
+
     /** Chart.js instances active on the dashboard - destroyed automatically on route change. */
     let dashCharts = [];
 
@@ -111,8 +117,62 @@
     /* ── API helper ──────────────────────────────────────────────── */
 
     /**
+     * Return the authenticated user segment for API cache keys.
+     * @returns {string}
+     */
+    const apiCacheUserSegment = () => String(App.user?.id || App.user?.username || 'anonymous');
+
+    /**
+     * Return a user-scoped key for a cached API response.
+     * @param {string} url
+     * @returns {string}
+     */
+    const apiCacheKey = url => {
+        const cacheVersion = App.config?.cache_version || App.config?.version || '1';
+        return `${API_CACHE_PREFIX}${apiCacheUserSegment()}_${cacheVersion}_${url}`;
+    };
+
+    /**
+     * Remove cached API responses from this tab.
+     * @returns {void}
+     */
+    const clearApiCache = () => {
+        Object.keys(Cache).forEach(key => { delete Cache[key]; });
+
+        try {
+            Object.keys(sessionStorage).forEach(key => {
+                if (key.startsWith(API_CACHE_PREFIX) || key.startsWith('hv_')) {
+                    sessionStorage.removeItem(key);
+                }
+            });
+        } catch (_) {
+            /* Ignore unavailable browser storage. */
+        }
+    };
+
+    /**
+     * Clear cached API responses when the authenticated browser-tab user changes.
+     * @returns {void}
+     */
+    const clearApiCacheForUserChange = () => {
+        const userSegment = apiCacheUserSegment();
+
+        try {
+            const previousUserSegment = sessionStorage.getItem(API_CACHE_USER_KEY);
+            if (previousUserSegment && previousUserSegment !== userSegment) {
+                clearApiCache();
+            }
+            sessionStorage.setItem(API_CACHE_USER_KEY, userSegment);
+        } catch (_) {
+            clearApiCache();
+        }
+    };
+
+    clearApiCacheForUserChange();
+
+    /**
      * Fetch JSON from a HealthVault API endpoint.
-     * GET requests are cached by URL in sessionStorage.
+     * GET requests are cached by user and URL in sessionStorage.
      *
      * @param {string} url   Relative URL, e.g. "api/trends.php?code=VITD"
      * @param {object} [options]
@@ -122,8 +182,7 @@
      * @returns {Promise<any>}
      */
     const api = async (url, { method = 'GET', body = null, noCache = false } = {}) => {
-        const cacheVersion = App.config?.cache_version || App.config?.version || '1';
-        const cacheKey = `hv_${cacheVersion}_${url}`;
+        const cacheKey = apiCacheKey(url);
 
         if (method === 'GET' && !noCache) {
             const cached = sessionStorage.getItem(cacheKey);
@@ -170,8 +229,8 @@
 
     /** Invalidate a cached API response so the next GET is fresh. */
     const bustCache = url => {
-        const cacheVersion = App.config?.cache_version || App.config?.version || '1';
-        sessionStorage.removeItem(`hv_${cacheVersion}_${url}`);
+        delete Cache[apiCacheKey(url)];
+        sessionStorage.removeItem(apiCacheKey(url));
     };
 
     /**
