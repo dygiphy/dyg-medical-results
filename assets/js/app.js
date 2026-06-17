@@ -632,7 +632,13 @@
                     <div class="page-title">Dashboard</div>
                     <div class="page-subtitle">Latest readings across all recorded history</div>
                 </div>
-                <a href="#/add" class="btn btn-accent btn-sm">+ Add</a>
+                <div class="db-header-actions">
+                    <button class="btn btn-ghost btn-sm btn-icon-label" onclick="App.copyHistoryForAi()">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                        Copy AI Prompt
+                    </button>
+                    <a href="#/add" class="btn btn-accent btn-sm">+ Add</a>
+                </div>
             </div>
 
             <div class="db-summary-bar">
@@ -1215,18 +1221,6 @@
                             </button>
                         </section>
                         ${sessionPicker}
-                        <section class="report-action-block report-utility-block">
-                            <div class="report-action-copy">
-                                <div>
-                                    <div class="report-action-title">Prompt data export</div>
-                                    <p class="generate-desc">Copy the raw history data for use outside HealthVault. This does not generate or save a report.</p>
-                                </div>
-                            </div>
-                            <button class="btn btn-ghost btn-full btn-icon-label" onclick="App.copyHistoryForAi()">
-                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                                Copy Data Only
-                            </button>
-                        </section>
                     </div>
                 </div>
 
@@ -1600,7 +1594,7 @@
             }
         },
 
-        /** Copy the full blood test results history to the clipboard formatted for AI prompts. */
+        /** Copy the full history AI prompt to the clipboard. */
         copyHistoryForAi: async () => {
             const btn = document.querySelector('button[onclick="App.copyHistoryForAi()"]');
             const originalHtml = btn ? btn.innerHTML : '';
@@ -1611,82 +1605,30 @@
             }
 
             try {
-                const [trendsRes, sessionsRes] = await Promise.all([
-                    api('api/trends.php'),
-                    api('api/blood-tests.php')
-                ]);
-
-                const trends = (trendsRes && trendsRes.data) || trendsRes || {};
-                const sessions = (sessionsRes && sessionsRes.data) || sessionsRes || [];
-                
-                const sessionMap = {};
-                if (Array.isArray(sessions)) {
-                    sessions.forEach(s => {
-                        sessionMap[s.id] = s;
-                    });
-                }
-
-                const sessionsGrouped = {};
-
-                Object.values(trends).forEach(categoryTrends => {
-                    if (!Array.isArray(categoryTrends)) return;
-                    categoryTrends.forEach(trend => {
-                        const catName = trend.category || 'Other';
-                        const testName = trend.test_name;
-                        const units = trend.units;
-
-                        if (!Array.isArray(trend.data)) return;
-                        trend.data.forEach(reading => {
-                            const btId = reading.blood_test_id;
-                            if (!sessionsGrouped[btId]) {
-                                const sMeta = sessionMap[btId] || {};
-                                sessionsGrouped[btId] = {
-                                    date: reading.test_date,
-                                    lab: sMeta.lab_name || 'Unknown Laboratory',
-                                    notes: sMeta.notes || '',
-                                    categories: {}
-                                };
-                            }
-                            if (!sessionsGrouped[btId].categories[catName]) {
-                                sessionsGrouped[btId].categories[catName] = [];
-                            }
-                            sessionsGrouped[btId].categories[catName].push({
-                                name: testName,
-                                value: reading.value_text,
-                                units: units,
-                                flag: reading.flag,
-                                ref: reading.ref_range_text
-                            });
-                        });
-                    });
+                const res = await api('api/analyse.php', {
+                    method: 'POST',
+                    body: {
+                        blood_test_id: null,
+                        export_prompt: true,
+                        medical_context: getAiMedicalContext(),
+                        model: getAiReportModel(),
+                        thinking_level: getAiThinkingLevel(),
+                    },
+                    noCache: true,
                 });
 
-                const sortedSessions = Object.values(sessionsGrouped).sort((a, b) => a.date.localeCompare(b.date));
-
-                let markdown = '# Blood Test Results History\n\n';
-
-                if (sortedSessions.length === 0) {
-                    markdown += 'No blood test results found.';
-                } else {
-                    sortedSessions.forEach(session => {
-                        markdown += `## Session: ${session.date}\n`;
-                        markdown += `- **Laboratory**: ${session.lab}\n`;
-                        if (session.notes) {
-                            markdown += `- **Notes**: ${session.notes}\n`;
-                        }
-                        markdown += `\n`;
-
-                        Object.keys(session.categories).sort().forEach(cat => {
-                            markdown += `### ${cat}\n`;
-                            session.categories[cat].forEach(r => {
-                                const flagStr = r.flag ? ` (Flag: ${r.flag})` : '';
-                                const refStr = r.ref ? ` [Reference Range: ${r.ref}]` : '';
-                                markdown += `- ${r.name}: ${r.value} ${r.units}${flagStr}${refStr}\n`;
-                            });
-                            markdown += `\n`;
-                        });
-                    });
-                }
+                const markdown = [
+                    '# Full History AI Prompt',
+                    '',
+                    `Model: ${res.model || getAiReportModel()}`,
+                    `Thinking level: ${res.thinking_level || getAiThinkingLevel()}`,
+                    '',
+                    '## System Prompt',
+                    res.system_prompt || '',
+                    '',
+                    '## User Prompt',
+                    res.prompt || '',
+                ].join('\n');
 
                 const copyText = async (text) => {
                     if (navigator.clipboard && window.isSecureContext) {
@@ -1710,9 +1652,8 @@
                 };
 
                 await copyText(markdown);
-                showToast('Full history copied to clipboard!');
             } catch (err) {
-                toastError(err.message || 'Failed to copy data.');
+                toastError(err.message || 'Failed to copy AI prompt.');
             } finally {
                 if (btn) {
                     btn.disabled = false;

@@ -1759,6 +1759,14 @@ button { cursor: pointer; font-family: inherit; }
     margin-bottom: var(--sp-5);
 }
 
+.db-header-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--sp-2);
+    flex-wrap: wrap;
+}
+
 /* ── Summary bar ─────────────────────────────────────────────────── */
 .db-summary-bar {
     display: flex;

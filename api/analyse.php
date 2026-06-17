@@ -36,15 +36,10 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 requireApiCsrf();
 
-if (!checkAiRateLimit($db, $userId)) {
-    http_response_code(429);
-    echo json_encode(['success' => false, 'error' => 'Rate limit reached. Please wait before requesting another analysis.']);
-    exit;
-}
-
 $body         = json_decode(file_get_contents('php://input'), true);
 $bloodTestId  = isset($body['blood_test_id']) ? (int) $body['blood_test_id'] : null;
 $forceRefresh = !empty($body['force_refresh']);
+$exportPrompt = !empty($body['export_prompt']);
 $medicalContext = sanitizeMedicalContext($body['medical_context'] ?? '');
 $selectedModel = sanitizeAnalysisModel($body['model'] ?? AI_MODEL);
 $thinkingLevel = sanitizeThinkingLevel($body['thinking_level'] ?? 'standard');
@@ -65,6 +60,26 @@ try {
     } else {
         $allTests   = getBloodTestList($db, $userId);
         $promptData = buildHistoryPrompt($allTests, $db, $userId, $medicalContext);
+    }
+
+    $systemPrompt = buildAnalysisSystemPrompt($type, $thinkingLevel);
+
+    if ($exportPrompt) {
+        echo json_encode([
+            'success'        => true,
+            'analysis_type'  => $type,
+            'model'          => $selectedModel,
+            'thinking_level' => $thinkingLevel,
+            'system_prompt'  => $systemPrompt,
+            'prompt'         => $promptData,
+        ]);
+        exit;
+    }
+
+    if (!checkAiRateLimit($db, $userId)) {
+        http_response_code(429);
+        echo json_encode(['success' => false, 'error' => 'Rate limit reached. Please wait before requesting another analysis.']);
+        exit;
     }
 
     $hash = hash('sha256', implode("\n", [$selectedModel, $thinkingLevel, $promptData]));
@@ -90,8 +105,6 @@ try {
         'api_key' => AI_API_KEY,
         'timeout' => 330,
     ]);
-
-    $systemPrompt = buildAnalysisSystemPrompt($type, $thinkingLevel);
 
     $response = $client->prompt([
         'model'       => $selectedModel,
