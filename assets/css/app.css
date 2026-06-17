@@ -1033,6 +1033,13 @@ button { cursor: pointer; font-family: inherit; }
 
 .btn-full { width: 100%; }
 
+.btn-icon-label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--sp-2);
+}
+
 .btn-icon-only {
     padding: var(--sp-2);
     border-radius: var(--radius-sm);
@@ -1331,23 +1338,59 @@ button { cursor: pointer; font-family: inherit; }
     min-height: 112px;
 }
 
-.generate-divider {
-    display: flex;
-    align-items: center;
+.report-settings-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--sp-3);
-    font-size: var(--text-xs);
-    color: var(--clr-text-muted);
-    margin: var(--sp-3) 0;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    padding-bottom: var(--sp-4);
+    margin-bottom: var(--sp-4);
+    border-bottom: 1px solid var(--clr-border-light);
 }
 
-.generate-divider::before,
-.generate-divider::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: var(--clr-border-light);
+.report-settings-grid .form-group {
+    margin-bottom: 0;
+}
+
+.reports-generate-header {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--sp-3);
+    align-items: baseline;
+    margin-bottom: var(--sp-3);
+}
+
+.report-action-stack {
+    display: grid;
+    gap: var(--sp-3);
+}
+
+.report-action-block {
+    padding: var(--sp-4);
+    border: 1px solid var(--clr-border-light);
+    border-radius: var(--radius-md);
+    background: var(--clr-bg);
+}
+
+.report-action-block-primary {
+    border-color: rgba(124, 58, 237, 0.25);
+    background: var(--clr-ai-bg);
+}
+
+.report-utility-block {
+    background: transparent;
+}
+
+.report-action-copy {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--sp-3);
+}
+
+.report-action-title {
+    font-size: var(--text-md);
+    font-weight: 700;
+    color: var(--clr-text);
+    margin-bottom: var(--sp-1);
 }
 
 .generate-session-row {
@@ -1363,6 +1406,37 @@ button { cursor: pointer; font-family: inherit; }
 
 .generate-session-btn {
     white-space: nowrap;
+}
+
+.spinner-inline {
+    width: 14px;
+    height: 14px;
+    border-width: 2px;
+    display: inline-block;
+    margin-right: var(--sp-2);
+}
+
+.spinner-primary {
+    border-top-color: var(--clr-primary);
+}
+
+@media (max-width: 640px) {
+    .report-settings-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .reports-generate-header {
+        display: block;
+    }
+
+    .generate-session-row {
+        display: block;
+    }
+
+    .generate-session-btn {
+        width: 100%;
+        margin-top: var(--sp-2);
+    }
 }
 
 .reports-empty-state {

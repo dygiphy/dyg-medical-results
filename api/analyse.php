@@ -46,6 +46,8 @@ $body         = json_decode(file_get_contents('php://input'), true);
 $bloodTestId  = isset($body['blood_test_id']) ? (int) $body['blood_test_id'] : null;
 $forceRefresh = !empty($body['force_refresh']);
 $medicalContext = sanitizeMedicalContext($body['medical_context'] ?? '');
+$selectedModel = sanitizeAnalysisModel($body['model'] ?? AI_MODEL);
+$thinkingLevel = sanitizeThinkingLevel($body['thinking_level'] ?? 'standard');
 $type         = $bloodTestId ? 'single' : 'history';
 
 try {
@@ -66,7 +68,7 @@ try {
         $promptData = buildHistoryPrompt($allTests, $db, $userId, $patientSex, $patientAge, $medicalContext);
     }
 
-    $hash = hash('sha256', $promptData);
+    $hash = hash('sha256', implode("\n", [$selectedModel, $thinkingLevel, $promptData]));
 
     // ─── Check cache ─────────────────────────────────────────────────
     if (!$forceRefresh) {
@@ -100,9 +102,10 @@ try {
         . "Do NOT give specific diagnoses or prescribe treatments – frame improvement suggestions as things to raise with their doctor. "
         . "Be balanced: acknowledge normal results positively, and explain abnormal results calmly with context. "
         . "Always include a section at the end titled '## Important Note' reminding the reader this is an AI interpretation and not a substitute for medical advice.";
+    $systemPrompt .= ' ' . getThinkingInstruction($thinkingLevel);
 
     $response = $client->prompt([
-        'model'       => AI_MODEL,
+        'model'       => $selectedModel,
         'system'      => $systemPrompt,
         'prompt'      => $promptData,
     ]);
@@ -112,7 +115,7 @@ try {
     $costUsd      = isset($response['cost']['total_usd'])
         ? (float) $response['cost']['total_usd']
         : (isset($response['cost_summary']['total_usd']) ? (float) $response['cost_summary']['total_usd'] : null);
-    $modelUsed    = $response['model'] ?? AI_MODEL;
+    $modelUsed    = $response['model'] ?? $selectedModel;
 
     // ─── Cache the result ─────────────────────────────────────────
     saveAnalysis($db, $userId, $bloodTestId, $type, $hash, $analysisText, $tokens, $modelUsed, $costUsd);
@@ -157,6 +160,60 @@ function sanitizeMedicalContext($value): string
     }
 
     return substr($context, 0, 4000);
+}
+
+/**
+ * Validate a requested analysis model against models supported for text reports.
+ *
+ * @param mixed $value Raw request value.
+ * @return string Safe model ID.
+ */
+function sanitizeAnalysisModel($value): string
+{
+    $model = is_string($value) ? trim($value) : '';
+    $allowedModels = [
+        'gpt-5.5',
+        'gpt-5.5-pro',
+        'gemini-3.5-flash',
+        'gemini-3.1-pro',
+        'claude-sonnet-4-6',
+        'claude-opus-4-8',
+    ];
+
+    return in_array($model, $allowedModels, true) ? $model : AI_MODEL;
+}
+
+/**
+ * Validate a requested report thinking level.
+ *
+ * @param mixed $value Raw request value.
+ * @return string Safe thinking level.
+ */
+function sanitizeThinkingLevel($value): string
+{
+    $level = is_string($value) ? trim($value) : '';
+    $allowedLevels = ['fast', 'standard', 'deep'];
+
+    return in_array($level, $allowedLevels, true) ? $level : 'standard';
+}
+
+/**
+ * Return model-agnostic thinking guidance for the report prompt.
+ *
+ * @param string $thinkingLevel
+ * @return string
+ */
+function getThinkingInstruction(string $thinkingLevel): string
+{
+    if ($thinkingLevel === 'fast') {
+        return 'Use a concise reasoning pass: prioritise the most clinically relevant abnormalities, major trends, and practical next steps without exhaustive marker-by-marker commentary.';
+    }
+
+    if ($thinkingLevel === 'deep') {
+        return 'Use a deep reasoning pass: compare results across time, explain subtle pattern changes, distinguish likely significance from noise, and provide more detailed doctor-discussion points.';
+    }
+
+    return 'Use a balanced reasoning pass: cover important trends and abnormal values with enough context for an informed patient.';
 }
 
 /**

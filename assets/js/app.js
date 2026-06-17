@@ -21,6 +21,27 @@
     /** Browser storage key for AI report medical context. */
     const AI_CONTEXT_STORAGE_KEY = 'healthvault_ai_medical_context';
 
+    /** Browser storage keys for AI report generation preferences. */
+    const AI_MODEL_STORAGE_KEY = 'healthvault_ai_report_model';
+    const AI_THINKING_STORAGE_KEY = 'healthvault_ai_thinking_level';
+
+    /** Models available for HealthVault AI reports. */
+    const AI_REPORT_MODELS = [
+        { id: 'gpt-5.5', label: 'GPT-5.5', detail: 'Balanced default' },
+        { id: 'gpt-5.5-pro', label: 'GPT-5.5 Pro', detail: 'Highest detail' },
+        { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', detail: 'Fast frontier' },
+        { id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro', detail: 'Existing fallback' },
+        { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', detail: 'Careful prose' },
+        { id: 'claude-opus-4-8', label: 'Claude Opus 4.8', detail: 'Deep review' },
+    ];
+
+    /** Thinking levels available for HealthVault AI reports. */
+    const AI_THINKING_LEVELS = [
+        { id: 'fast', label: 'Fast', detail: 'Shorter, cheaper review' },
+        { id: 'standard', label: 'Standard', detail: 'Balanced report' },
+        { id: 'deep', label: 'Deep', detail: 'More detailed trend review' },
+    ];
+
     /* ── DOM helpers ─────────────────────────────────────────────── */
 
     /**
@@ -176,6 +197,41 @@
             /* Ignore unavailable browser storage. */
         }
     };
+
+    /**
+     * Read a saved AI report preference.
+     * @param {string} key
+     * @param {string} fallback
+     * @param {Array<{id:string}>} allowed
+     * @returns {string}
+     */
+    const getAiPreference = (key, fallback, allowed) => {
+        try {
+            const value = localStorage.getItem(key) || fallback;
+            return allowed.some(item => item.id === value) ? value : fallback;
+        } catch (_) {
+            return fallback;
+        }
+    };
+
+    /**
+     * Save an AI report preference.
+     * @param {string} key
+     * @param {string} value
+     */
+    const saveAiPreference = (key, value) => {
+        try {
+            localStorage.setItem(key, value);
+        } catch (_) {
+            /* Ignore unavailable browser storage. */
+        }
+    };
+
+    /** @returns {string} */
+    const getAiReportModel = () => getAiPreference(AI_MODEL_STORAGE_KEY, 'gpt-5.5', AI_REPORT_MODELS);
+
+    /** @returns {string} */
+    const getAiThinkingLevel = () => getAiPreference(AI_THINKING_STORAGE_KEY, 'standard', AI_THINKING_LEVELS);
 
     /* ── Toast ───────────────────────────────────────────────────── */
 
@@ -1082,20 +1138,36 @@
             ]);
             const reports   = data.reports || [];
             const sessions  = Array.isArray(tests) ? tests : [];
+            const selectedModel = getAiReportModel();
+            const selectedThinking = getAiThinkingLevel();
 
             const testOptions = sessions.map(t =>
                 `<option value="${esc(t.id)}">${fmtDate(t.test_date)} \u2013 ${esc(t.lab_name || 'Unknown lab')}</option>`
             ).join('');
+            const modelOptions = AI_REPORT_MODELS.map(model =>
+                `<option value="${esc(model.id)}"${model.id === selectedModel ? ' selected' : ''}>${esc(model.label)} - ${esc(model.detail)}</option>`
+            ).join('');
+            const thinkingOptions = AI_THINKING_LEVELS.map(level =>
+                `<option value="${esc(level.id)}"${level.id === selectedThinking ? ' selected' : ''}>${esc(level.label)} - ${esc(level.detail)}</option>`
+            ).join('');
 
             const sessionPicker = sessions.length ? `
-                <div class="generate-divider">or analyse a specific session</div>
-                <div class="generate-session-row">
-                    <select class="form-input" id="analyse-session-select">${testOptions}</select>
-                    <button class="btn btn-ai btn-sm generate-session-btn" onclick="App.analyseSelectedSession()">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
-                        Analyse
-                    </button>
-                </div>` : '';
+                <section class="report-action-block report-action-block-secondary">
+                    <div class="report-action-copy">
+                        <div>
+                            <div class="report-action-title">Single session report</div>
+                            <p class="generate-desc">Review one pathology session with historical context for the markers measured that day.</p>
+                        </div>
+                    </div>
+                    <label class="form-label" for="analyse-session-select">Session to analyse</label>
+                    <div class="generate-session-row">
+                        <select class="form-input" id="analyse-session-select">${testOptions}</select>
+                        <button class="btn btn-primary generate-session-btn" onclick="App.analyseSelectedSession()">
+                            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
+                            Generate Session Report
+                        </button>
+                    </div>
+                </section>` : '';
 
             const reportsList = reports.length
                 ? `<div class="reports-list card">${reports.map(renderReportItem).join('')}</div>`
@@ -1113,17 +1185,49 @@
                         <textarea id="ai-medical-context" class="form-textarea ai-context-textarea" placeholder="Relevant diagnoses, medications, symptoms, diet, supplements, family history, recent illness, training load, or other context for AI reports.">${esc(getAiMedicalContext())}</textarea>
                         <div class="form-hint">Saved on this device and included with generated AI report prompts.</div>
                     </div>
-                    <div class="section-title mb-2">Generate New Analysis</div>
-                    <p class="generate-desc">A full history analysis covers all your recorded sessions and identifies trends over time.</p>
-                    <button class="btn btn-ai btn-full" onclick="App.analyseHistory()">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
-                        Full History &amp; Trends Analysis
-                    </button>
-                    <button class="btn btn-ghost btn-full mt-2" onclick="App.copyHistoryForAi()" style="display:flex; align-items:center; justify-content:center; gap:var(--sp-2)">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
-                        Copy Data for AI Prompt
-                    </button>
-                    ${sessionPicker}
+                    <div class="report-settings-grid">
+                        <div class="form-group">
+                            <label class="form-label" for="ai-report-model">Model</label>
+                            <select class="form-input" id="ai-report-model">${modelOptions}</select>
+                            <div class="form-hint">Used for newly generated reports only.</div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="ai-thinking-level">Thinking level</label>
+                            <select class="form-input" id="ai-thinking-level">${thinkingOptions}</select>
+                            <div class="form-hint">Controls report depth and prompt guidance.</div>
+                        </div>
+                    </div>
+                    <div class="reports-generate-header">
+                        <div class="section-title">Generate reports</div>
+                        <div class="form-hint">New reports are saved below.</div>
+                    </div>
+                    <div class="report-action-stack">
+                        <section class="report-action-block report-action-block-primary">
+                            <div class="report-action-copy">
+                                <div>
+                                    <div class="report-action-title">Full history and trends report</div>
+                                    <p class="generate-desc">Analyse every recorded session and identify changes over time.</p>
+                                </div>
+                            </div>
+                            <button class="btn btn-ai btn-full btn-icon-label" onclick="App.analyseHistory()">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
+                                Generate Full History Report
+                            </button>
+                        </section>
+                        ${sessionPicker}
+                        <section class="report-action-block report-utility-block">
+                            <div class="report-action-copy">
+                                <div>
+                                    <div class="report-action-title">Prompt data export</div>
+                                    <p class="generate-desc">Copy the raw history data for use outside HealthVault. This does not generate or save a report.</p>
+                                </div>
+                            </div>
+                            <button class="btn btn-ghost btn-full btn-icon-label" onclick="App.copyHistoryForAi()">
+                                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                                Copy Data Only
+                            </button>
+                        </section>
+                    </div>
                 </div>
 
                 ${reportsList}
@@ -1133,6 +1237,18 @@
             if (contextField) {
                 contextField.addEventListener('input', event => {
                     saveAiMedicalContext(event.target.value);
+                });
+            }
+            const modelField = $('#ai-report-model');
+            if (modelField) {
+                modelField.addEventListener('change', event => {
+                    saveAiPreference(AI_MODEL_STORAGE_KEY, event.target.value);
+                });
+            }
+            const thinkingField = $('#ai-thinking-level');
+            if (thinkingField) {
+                thinkingField.addEventListener('change', event => {
+                    saveAiPreference(AI_THINKING_STORAGE_KEY, event.target.value);
                 });
             }
         } catch (err) {
@@ -1454,6 +1570,8 @@
                     body:    {
                         blood_test_id: null,
                         medical_context: getAiMedicalContext(),
+                        model: getAiReportModel(),
+                        thinking_level: getAiThinkingLevel(),
                     },
                     noCache: true,
                 });
@@ -1486,7 +1604,7 @@
             
             if (btn) {
                 btn.disabled = true;
-                btn.innerHTML = `<span class="spinner" style="width: 14px; height: 14px; border-width: 2px; border-top-color: var(--clr-primary); margin-right: var(--sp-2); display: inline-block;"></span> Loading...`;
+                btn.innerHTML = `<span class="spinner spinner-inline spinner-primary"></span> Loading...`;
             }
 
             try {
@@ -1688,6 +1806,8 @@
                     body:    {
                         blood_test_id: bloodTestId,
                         medical_context: getAiMedicalContext(),
+                        model: getAiReportModel(),
+                        thinking_level: getAiThinkingLevel(),
                     },
                     noCache: true,
                 });

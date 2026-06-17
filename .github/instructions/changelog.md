@@ -8,12 +8,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 ## [Unreleased]
 
 ### Added
+- **AI Reports controls** - added model and thinking-level selectors for new AI reports, with server-side validation and cache separation by model and thinking level.
 - **AI Reports medical context field** - added a saved Reports page textarea for medical history and health context. The supplied context is sent with both full-history and single-session AI analysis requests and included in the prompt hash.
 - **Catherine Ashley 29-May-2026 results support** - added encyclopedia entries for copper, alpha-1 antitrypsin, hepatitis C antibody, hepatitis B surface antigen, hepatitis B surface antibody, hepatitis B surface antibody level, and hepatitis B core antibody so the new production import renders with full marker metadata.
 - **Root `.htaccess` for `apps.dygiphy.com.au`** – deployed server-wide security hardening at the document root covering all applications: disables directory listing (`Options -Indexes`), enforces HTTPS, blocks TRACE method, blocks dotfiles, blocks sensitive directories (`config/`, `logs/`, `schema/`, `tools/`, `storage/`, `includes/`, `standalone-auth-package/`, `cron/`, `vendor/`, `node_modules/`), blocks sensitive file types (`.sql`, `.log`, `.bak`, `.env`, `.md`, `.cfg`, etc.), blocks `error_log` files, blocks package manager files, allows `manifest.json` for PWA, adds security headers (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`, `Permissions-Policy`), and suppresses `X-Powered-By`.
 - **App-level `.htaccess`** – defence-in-depth `.htaccess` in the medical-results app root with directory blocking, file type blocking, security headers, and PHP error display suppression for production.
 
 ### Fixed
+- **AI Reports page hierarchy** - separated full-history generation, single-session generation, and prompt-data export so each control has a clear purpose.
 - **Dashboard chart placeholders** - threshold readings such as eGFR `>90` now render numeric dashboard charts, and text-only or single-reading markers show explicit chart placeholders instead of empty blocks.
 - **`api/analyse.php` – removed hardcoded Windows path** – removed the runtime `copy()` that pulled `AIApiClient.php` from `B:/wamp64/www/ai-api2/` during request handling. The file is now simply `require_once`'d from `includes/` where it already exists.
 
