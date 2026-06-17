@@ -1541,6 +1541,9 @@
 
         /** Trigger AI analysis for the full test history (all sessions). */
         analyseHistory: async () => {
+            const selectedModel = getAiReportModel();
+            const selectedModelLabel = AI_REPORT_MODELS.find(model => model.id === selectedModel)?.label || selectedModel;
+
             showModal(`
                 <div class="ai-panel">
                     <div class="ai-panel-header">
@@ -1549,7 +1552,7 @@
                         </div>
                         <div class="ai-panel-header-text">
                             <div class="ai-panel-title">Full History Analysis</div>
-                            <div class="ai-panel-subtitle">Powered by Gemini – reviewing all sessions &amp; trends</div>
+                            <div class="ai-panel-subtitle">Powered by ${esc(selectedModelLabel)} - reviewing all sessions &amp; trends</div>
                         </div>
                         <button class="modal-close-btn" onclick="App.closeModal()" aria-label="Close">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -1570,7 +1573,7 @@
                     body:    {
                         blood_test_id: null,
                         medical_context: getAiMedicalContext(),
-                        model: getAiReportModel(),
+                        model: selectedModel,
                         thinking_level: getAiThinkingLevel(),
                     },
                     noCache: true,

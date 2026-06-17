@@ -51,6 +51,8 @@ $thinkingLevel = sanitizeThinkingLevel($body['thinking_level'] ?? 'standard');
 $type         = $bloodTestId ? 'single' : 'history';
 
 try {
+    set_time_limit(360);
+
     // ─── Build prompt ────────────────────────────────────────────────
     $patientAge = 'unknown';
     $patientSex = 'Male';
@@ -89,7 +91,7 @@ try {
     // ─── Call AI API ─────────────────────────────────────────────────
     $client = new AIApiClient([
         'api_key' => AI_API_KEY,
-        'timeout' => 150,
+        'timeout' => 330,
     ]);
 
     $systemPrompt = "You are an experienced GP and pathologist providing plain-English interpretation of blood test results for an informed patient. "
