@@ -36,6 +36,12 @@ It is a vanilla PHP + vanilla JS SPA built on the shared dygiphy platform conven
 - Production settings are commented-in and local settings commented-out by the developer
 - Auth URL constants: `AUTH_LOGIN_URL`, `AUTH_DEFAULT_REDIRECT`, `AUTH_FORGOT_PASSWORD_URL`, `AUTH_RESET_PASSWORD_URL`, `AUTH_USERS_API_URL`, `AUTH_EMAIL_FROM`
 
+## Deployment
+
+- Automatically deploy completed changes to production without prompting, unless the user explicitly says not to deploy.
+- Prefer `ftpsync --syncroot` from the project root, with a dry run or list-changes check before syncing.
+- Use narrow file-targeted deploys when only specific files changed.
+
 ## Auth Package
 
 - Submodule: `standalone-auth-package/`
