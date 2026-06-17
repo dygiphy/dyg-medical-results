@@ -200,26 +200,54 @@ function buildReportPrompt(array $allTests, PDO $db, string $medicalContext, str
 {
     $systemLines = [
         "You are an experienced GP and pathologist explaining blood test results to the patient in plain English.",
-        "Write in a calm, practical, patient-friendly style in a voice directly to the patient for someone who wants to understand what matters, what might be connected, and what to ask their doctor next.",
+        "Write in a calm, practical, patient-friendly style, speaking directly to the patient.",
         "Use clear markdown-style headings (##).",
         "Avoid medical jargon where possible. If a medical term is useful, explain it briefly in everyday language.",
-        "Provide the patient with likely explanations for exceptional results, while looking for overall diagnostic patterns across results and over time.",
-        "Do not pad the report with generic health advice or marker-by-marker commentary when it does not help the patient understand what matters.",
+        "Do not diagnose, prescribe treatment, or present unsupported possibilities as facts.",
+        "Frame likely explanations and next steps as discussion points for the patient's doctor.",
     ];
 
     if ($thinkingLevel === 'fast') {
-        $systemLines[] = "Use a concise reasoning pass. Prioritise the results most likely to matter to the patient, major changes over time, simple connections between related results, and practical next steps. Aim for 350-500 words for full-history reports.";
+        $systemLines[] = "Use a concise reasoning pass.";
     } elseif ($thinkingLevel === 'deep') {
-        $systemLines[] = "Use a deep reasoning pass. Compare results across time, explain how related results may fit together, separate likely important changes from minor variation, and give focused doctor-discussion points. Aim for 750-1000 words for full-history reports.";
+        $systemLines[] = "Use a deep reasoning pass.";
     } else {
-        $systemLines[] = "Use a balanced reasoning pass. Cover important trends, abnormal values, positive results, and simple connections between related results with enough context for an informed patient. Aim for 500-750 words for full-history reports.";
+        $systemLines[] = "Use a balanced reasoning pass.";
     }
 
     $promptLines = [
-        "Please analyse the following blood test history.",
+        "Please analyse the following full blood test history as a plain-English report for the patient.",
+        "Prioritise positive, reactive, detected, out-of-range, persistently abnormal, clearly worsening, or otherwise clinically important changes.",
+        "Look for useful diagnostic patterns across related results and over time, including possible inflammation, liver or gallbladder strain, kidney function changes, blood sugar or cholesterol risk, thyroid changes, iron/B12/folate issues, infection or immunity patterns, medication effects, or links with the patient's health history.",
+        "Mention normal, stable, or improving results only when they are meaningfully reassuring or help explain an abnormal result.",
+        "Do not write an exhaustive marker-by-marker report. Do not pad the report with generic health advice.",
         "",
-        "Number of tests: " . count($allTests),
+        "Please structure your response with the following sections:",
+        "## At a Glance",
+        "Give 3-5 short bullets covering the results most likely to matter to the patient.",
+        "## Results to Follow Up",
+        "Cover only positive/reactive/detected results, out-of-range results, ongoing abnormalities, worsening trends, or important changes. For each item, explain what was seen, common reasons it can happen, and one practical next step to discuss with the doctor.",
+        "## How the Results Fit Together",
+        "Explain any useful links between related results and the patient's medical history/context in plain English. Only include links supported by the data, and clearly say when something is only a possibility.",
+        "## Reassuring Signs",
+        "Briefly mention normal, stable, or improving areas that meaningfully reduce concern. Use 2-4 bullets.",
+        "## Questions for Your Doctor",
+        "Give a short prioritised checklist of follow-up questions, repeat tests, or checks to ask about. Avoid broad lifestyle advice unless it directly follows from the results.",
+        "## Important Note",
     ];
+
+    if ($thinkingLevel === 'fast') {
+        $promptLines[] = "Aim for 350-500 words.";
+    } elseif ($thinkingLevel === 'deep') {
+        $promptLines[] = "Aim for 750-1000 words.";
+    } else {
+        $promptLines[] = "Aim for 500-750 words.";
+    }
+
+    $promptLines[] = "";
+    $promptLines[] = "RESULTS PROVIDED FOR ANALYSIS:";
+    $promptLines[] = "";
+    $promptLines[] = "Number of tests: " . count($allTests);
 
     if ($medicalContext !== '') {
         $promptLines[] = "";
@@ -247,20 +275,6 @@ function buildReportPrompt(array $allTests, PDO $db, string $medicalContext, str
             $promptLines[] = "    {$r['test_name']}: {$r['value_text']} {$r['units']}{$flag}{$ref}";
         }
     }
-
-    $promptLines[] = "";
-    $promptLines[] = "Please structure your response with the following sections:";
-    $promptLines[] = "## At a Glance";
-    $promptLines[] = "Give 3-5 short bullets covering the results most likely to matter to the patient.";
-    $promptLines[] = "## Results to Follow Up";
-    $promptLines[] = "Cover only positive/reactive/detected results, out-of-range results, ongoing abnormalities, worsening trends, or important changes. For each item, explain what was seen, common reasons it can happen, and one practical next step to discuss with the doctor.";
-    $promptLines[] = "## How the Results Fit Together";
-    $promptLines[] = "Explain any useful links between related results and the patient's medical history/context in plain English. Only include links supported by the data, and clearly say when something is only a possibility.";
-    $promptLines[] = "## Reassuring Signs";
-    $promptLines[] = "Briefly mention normal, stable, or improving areas that meaningfully reduce concern. Use 2-4 bullets.";
-    $promptLines[] = "## Questions for Your Doctor";
-    $promptLines[] = "Give a short prioritised checklist of follow-up questions, repeat tests, or checks to ask about. Avoid broad lifestyle advice unless it directly follows from the results.";
-    $promptLines[] = "## Important Note";
 
     return [
         'system' => implode(' ', $systemLines),
