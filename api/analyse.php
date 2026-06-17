@@ -54,9 +54,6 @@ try {
     set_time_limit(360);
 
     // ─── Build prompt ────────────────────────────────────────────────
-    $patientAge = 'unknown';
-    $patientSex = 'Male';
-
     if ($bloodTestId) {
         $test = getBloodTest($db, $bloodTestId, $userId);
         if (!$test) {
@@ -64,10 +61,10 @@ try {
             echo json_encode(['success' => false, 'error' => 'Test not found.']);
             exit;
         }
-        $promptData = buildSingleTestPrompt($test, $patientSex, $patientAge, $db, $userId, $medicalContext);
+        $promptData = buildSingleTestPrompt($test, $db, $userId, $medicalContext);
     } else {
         $allTests   = getBloodTestList($db, $userId);
-        $promptData = buildHistoryPrompt($allTests, $db, $userId, $patientSex, $patientAge, $medicalContext);
+        $promptData = buildHistoryPrompt($allTests, $db, $userId, $medicalContext);
     }
 
     $hash = hash('sha256', implode("\n", [$selectedModel, $thinkingLevel, $promptData]));
@@ -244,20 +241,17 @@ function appendMedicalContext(array &$lines, string $medicalContext): void
  * so the AI can identify improving or worsening patterns.
  *
  * @param array  $test       Full test record with results.
- * @param string $sex
- * @param string $age
  * @param PDO    $db
  * @param int    $userId
  * @param string $medicalContext
  * @return string
  */
-function buildSingleTestPrompt(array $test, string $sex, string $age, PDO $db, int $userId, string $medicalContext = ''): string
+function buildSingleTestPrompt(array $test, PDO $db, int $userId, string $medicalContext = ''): string
 {
     $lines = [
         "Please analyse the following blood test results and provide a thorough plain-English interpretation.",
         "Where historical data is provided below, identify trends (improving, stable, or worsening) for each marker.",
         "",
-        "Patient: {$sex}, age {$age}",
         "Test date: {$test['test_date']}",
         "Laboratory: {$test['lab_name']}",
     ];
@@ -327,17 +321,14 @@ function buildSingleTestPrompt(array $test, string $sex, string $age, PDO $db, i
  * @param array  $allTests
  * @param PDO    $db
  * @param int    $userId
- * @param string $sex
- * @param string $age
  * @param string $medicalContext
  * @return string
  */
-function buildHistoryPrompt(array $allTests, PDO $db, int $userId, string $sex, string $age, string $medicalContext = ''): string
+function buildHistoryPrompt(array $allTests, PDO $db, int $userId, string $medicalContext = ''): string
 {
     $lines = [
         "Please analyse the following blood test history and identify trends, improvements, deteriorations, and overall patterns over time.",
         "",
-        "Patient: {$sex}, age {$age}",
         "Number of tests: " . count($allTests),
     ];
 
