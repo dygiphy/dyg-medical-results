@@ -38,9 +38,10 @@ It is a vanilla PHP + vanilla JS SPA built on the shared dygiphy platform conven
 
 ## Deployment
 
-- Automatically deploy completed changes to production without prompting, unless the user explicitly says not to deploy.
+- Always deploy completed code, documentation, and configuration changes to production after committing, unless the user explicitly says not to deploy or asks for audit-only work.
 - Prefer `ftpsync --syncroot` from the project root, with a dry run or list-changes check before syncing.
 - Use narrow file-targeted deploys when only specific files changed.
+- Verify the production URL after deployment.
 
 ## Auth Package
 
