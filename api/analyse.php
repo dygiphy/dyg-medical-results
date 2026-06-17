@@ -91,17 +91,7 @@ try {
         'timeout' => 330,
     ]);
 
-    $systemPrompt = "You are an experienced GP and pathologist providing plain-English interpretation of blood test results for an informed patient. "
-        . "Your response must be thorough, detailed, and accessible, written for an intelligent non-medical reader. "
-        . "Structure your response with clear sections using markdown-style headings (##). "
-        . "For every result that is outside the reference range or flagged as high or low, you MUST provide: "
-        . "(1) a plain-English explanation of what the result means and why it matters; "
-        . "(2) the most common causes or contributing factors; "
-        . "(3) practical lifestyle, dietary, or medical steps the patient could discuss with their doctor to improve or monitor it. "
-        . "Do NOT give specific diagnoses or prescribe treatments – frame improvement suggestions as things to raise with their doctor. "
-        . "Be balanced: acknowledge normal results positively, and explain abnormal results calmly with context. "
-        . "Always include a section at the end titled '## Important Note' reminding the reader this is an AI interpretation and not a substitute for medical advice.";
-    $systemPrompt .= ' ' . getThinkingInstruction($thinkingLevel);
+    $systemPrompt = buildAnalysisSystemPrompt($type, $thinkingLevel);
 
     $response = $client->prompt([
         'model'       => $selectedModel,
@@ -197,6 +187,36 @@ function sanitizeThinkingLevel($value): string
 }
 
 /**
+ * Build the system prompt for the requested analysis type.
+ *
+ * @param string $analysisType  Report type, either "single" or "history".
+ * @param string $thinkingLevel Requested report depth.
+ * @return string System prompt text.
+ */
+function buildAnalysisSystemPrompt(string $analysisType, string $thinkingLevel): string
+{
+    $basePrompt = "You are an experienced GP and pathologist providing plain-English interpretation of blood test results for an informed patient. "
+        . "Write in a calm, diagnostic, high-signal style for an intelligent non-medical reader. "
+        . "Use clear markdown-style headings (##). "
+        . "Do not give specific diagnoses or prescribe treatments. Frame possible causes and next steps as discussion points for the patient's doctor. "
+        . "Do not pad the report with generic health advice or marker-by-marker commentary when it does not change the clinical picture. "
+        . "Always include a section at the end titled '## Important Note' reminding the reader this is an AI interpretation and not a substitute for medical advice. ";
+
+    if ($analysisType === 'history') {
+        $basePrompt .= "For full-history reports, produce a brief diagnostic synthesis rather than an exhaustive review. "
+            . "Prioritise positive, reactive, detected, out-of-range, persistently abnormal, or clearly worsening results. "
+            . "Use current medical knowledge and any available research capability to support the interpretation, but do not present unsupported possibilities as facts. "
+            . "Use pattern recognition across tests to identify clinically plausible interactions, such as inflammatory patterns, liver or biliary clues, kidney function, glucose and lipid risk, thyroid signals, iron/B12/folate patterns, infection or immune markers, and medication or history context when relevant. "
+            . "Mention normal or improving results only when they are meaningfully reassuring or help rule out a concern. ";
+    } else {
+        $basePrompt .= "For single-session reports, cover each out-of-range or flagged high or low result with what it means, common causes, and practical follow-up points to discuss with the patient's doctor. "
+            . "Acknowledge important normal results briefly when they provide useful context. ";
+    }
+
+    return $basePrompt . getThinkingInstruction($thinkingLevel);
+}
+
+/**
  * Return model-agnostic thinking guidance for the report prompt.
  *
  * @param string $thinkingLevel
@@ -205,14 +225,14 @@ function sanitizeThinkingLevel($value): string
 function getThinkingInstruction(string $thinkingLevel): string
 {
     if ($thinkingLevel === 'fast') {
-        return 'Use a concise reasoning pass: prioritise the most clinically relevant abnormalities, major trends, and practical next steps without exhaustive marker-by-marker commentary.';
+        return 'Use a concise reasoning pass. Prioritise the most clinically relevant abnormalities, major trends, cross-test clues, and practical next steps. Aim for 350-500 words for full-history reports.';
     }
 
     if ($thinkingLevel === 'deep') {
-        return 'Use a deep reasoning pass: compare results across time, explain subtle pattern changes, distinguish likely significance from noise, and provide more detailed doctor-discussion points.';
+        return 'Use a deep reasoning pass. Compare results across time, connect related markers, distinguish likely clinical signal from noise, and give focused doctor-discussion points. Aim for 750-1000 words for full-history reports.';
     }
 
-    return 'Use a balanced reasoning pass: cover important trends and abnormal values with enough context for an informed patient.';
+    return 'Use a balanced reasoning pass. Cover important trends, abnormal values, positive results, and cross-test patterns with enough context for an informed patient. Aim for 500-750 words for full-history reports.';
 }
 
 /**
@@ -327,7 +347,9 @@ function buildSingleTestPrompt(array $test, PDO $db, int $userId, string $medica
 function buildHistoryPrompt(array $allTests, PDO $db, int $userId, string $medicalContext = ''): string
 {
     $lines = [
-        "Please analyse the following blood test history and identify trends, improvements, deteriorations, and overall patterns over time.",
+        "Please analyse the following blood test history as a brief diagnostic summary for the patient.",
+        "Focus on positive/reactive/detected results, out-of-range or flagged results, persistent abnormalities, worsening trends, and cross-test patterns that may suggest causes or next steps.",
+        "Do not write an exhaustive marker-by-marker report. Keep normal results to a short reassurance summary unless they help interpret an abnormality.",
         "",
         "Number of tests: " . count($allTests),
     ];
@@ -348,19 +370,23 @@ function buildHistoryPrompt(array $allTests, PDO $db, int $userId, string $medic
                 $currentCat = $r['category'];
             }
             $flag = $r['flag'] ? " [{$r['flag']}]" : '';
-            $lines[] = "    {$r['test_name']}: {$r['value_text']} {$r['units']}{$flag}";
+            $ref = !empty($r['ref_range_text']) ? " (ref: {$r['ref_range_text']})" : '';
+            $lines[] = "    {$r['test_name']}: {$r['value_text']} {$r['units']}{$flag}{$ref}";
         }
     }
 
     $lines[] = "";
     $lines[] = "Please structure your response with the following sections:";
-    $lines[] = "## Overall Health Trajectory";
-    $lines[] = "## Notable Trends (what is improving, staying stable, or worsening)";
-    $lines[] = "## Key Findings That Warrant Attention";
-    $lines[] = "For this section, address EACH persistently abnormal or worsening result individually with three sub-points: what the trend means, likely contributing factors, and practical steps the patient could discuss with their doctor to address it.";
-    $lines[] = "## Areas of Concern";
-    $lines[] = "## Positive Indicators";
-    $lines[] = "## Recommended Discussions with Your Doctor";
+    $lines[] = "## Executive Snapshot";
+    $lines[] = "Give 3-5 bullets covering the most important diagnostic takeaways only.";
+    $lines[] = "## Priority Findings";
+    $lines[] = "Cover only positive/reactive/detected results, out-of-range results, persistently abnormal markers, worsening trends, or clinically important changes. For each finding, include: pattern, likely causes or contributors, and a practical next step to discuss with the doctor.";
+    $lines[] = "## Cross-Test Clues";
+    $lines[] = "Use pattern recognition across markers and the medical history/context to identify possible interplay. Mention only clues that are supported by the data, and flag uncertainty where appropriate.";
+    $lines[] = "## Reassuring Findings";
+    $lines[] = "Briefly mention normal, stable, or improving areas that meaningfully reduce concern. Use 2-4 bullets.";
+    $lines[] = "## Doctor Discussion Checklist";
+    $lines[] = "Give a short prioritised checklist of follow-up questions, repeat tests, or clinical checks to discuss. Avoid broad lifestyle advice unless it directly follows from the findings.";
     $lines[] = "## Important Note";
 
     return implode("\n", $lines);
