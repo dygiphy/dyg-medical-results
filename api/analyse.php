@@ -1,13 +1,12 @@
 <?php
 /**
- * HealthVault – AI Analysis API
+ * HealthVault - AI Analysis API
  *
  * POST api/analyse.php
  *
  * Body (JSON):
- *   { "blood_test_id": 6 }          – Analyse a specific test date
- *   { "blood_test_id": null }        – Analyse full history
- *   { "force_refresh": true }        – Bypass cache
+ *   { "blood_test_id": null }        - Analyse full history
+ *   { "force_refresh": true }        - Bypass cache
  *
  * Returns:
  *   { "success": true, "analysis": "...", "cached": false, "tokens": 1234 }
@@ -37,32 +36,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 requireApiCsrf();
 
 $body         = json_decode(file_get_contents('php://input'), true);
-$bloodTestId  = isset($body['blood_test_id']) ? (int) $body['blood_test_id'] : null;
 $forceRefresh = !empty($body['force_refresh']);
 $exportPrompt = !empty($body['export_prompt']);
 $medicalContext = sanitizeMedicalContext($body['medical_context'] ?? '');
 $selectedModel = sanitizeAnalysisModel($body['model'] ?? AI_MODEL);
 $thinkingLevel = sanitizeThinkingLevel($body['thinking_level'] ?? 'standard');
-$type         = $bloodTestId ? 'single' : 'history';
+$type         = 'history';
 
 try {
     set_time_limit(360);
 
     // ─── Build prompt ────────────────────────────────────────────────
-    if ($bloodTestId) {
-        $test = getBloodTest($db, $bloodTestId, $userId);
-        if (!$test) {
-            http_response_code(404);
-            echo json_encode(['success' => false, 'error' => 'Test not found.']);
-            exit;
-        }
-        $promptData = buildSingleTestPrompt($test, $db, $userId, $medicalContext);
-    } else {
-        $allTests   = getBloodTestList($db, $userId);
-        $promptData = buildHistoryPrompt($allTests, $db, $userId, $medicalContext);
-    }
+    $allTests   = getBloodTestList($db, $userId);
+    $promptData = buildReportPrompt($allTests, $db, $medicalContext);
 
-    $systemPrompt = buildAnalysisSystemPrompt($type, $thinkingLevel);
+    $systemPrompt = buildAnalysisSystemPrompt($thinkingLevel);
 
     if ($exportPrompt) {
         echo json_encode([
@@ -120,7 +108,7 @@ try {
     $modelUsed    = $response['model'] ?? $selectedModel;
 
     // ─── Cache the result ─────────────────────────────────────────
-    saveAnalysis($db, $userId, $bloodTestId, $type, $hash, $analysisText, $tokens, $modelUsed, $costUsd);
+    saveAnalysis($db, $userId, null, $type, $hash, $analysisText, $tokens, $modelUsed, $costUsd);
 
     echo json_encode([
         'success'   => true,
@@ -200,32 +188,20 @@ function sanitizeThinkingLevel($value): string
 }
 
 /**
- * Build the system prompt for the requested analysis type.
+ * Build the system prompt for a full-history report.
  *
- * @param string $analysisType  Report type, either "single" or "history".
  * @param string $thinkingLevel Requested report depth.
  * @return string System prompt text.
  */
-function buildAnalysisSystemPrompt(string $analysisType, string $thinkingLevel): string
+function buildAnalysisSystemPrompt(string $thinkingLevel): string
 {
     $basePrompt = "You are an experienced GP and pathologist explaining blood test results to the patient in plain English. "
-        . "Write in a calm, practical, patient-friendly style for someone who wants to understand what matters, what might be connected, and what to ask their doctor next. "
+        . "Write in a calm, practical, patient-friendly style in a voice directly to the patient for someone who wants to understand what matters, what might be connected, and what to ask their doctor next. "
         . "Use clear markdown-style headings (##). "
         . "Avoid medical jargon where possible. If a medical term is useful, explain it briefly in everyday language. "
-        . "Do not give specific diagnoses or prescribe treatments. Frame possible causes and next steps as discussion points for the patient's doctor. "
-        . "Do not pad the report with generic health advice or marker-by-marker commentary when it does not help the patient understand what matters. "
-        . "Always include a section at the end titled '## Important Note' reminding the reader this is an AI interpretation and not a substitute for medical advice. ";
+        . "Provide the patient with likely explanations for exceptional results, while looking for overall diagnostic patterns across results and over time. "
+        . "Do not pad the report with generic health advice or marker-by-marker commentary when it does not help the patient understand what matters. ";
 
-    if ($analysisType === 'history') {
-        $basePrompt .= "For full-history reports, produce a brief patient summary rather than an exhaustive review. "
-            . "Prioritise positive, reactive, detected, out-of-range, persistently abnormal, or clearly worsening results. "
-            . "Use current medical knowledge and any available research capability to support the interpretation, but explain uncertainty clearly and do not present unsupported possibilities as facts. "
-            . "Look across related results for simple, useful clues, such as whether several results point towards inflammation, liver or gallbladder strain, kidney function changes, blood sugar or cholesterol risk, thyroid changes, iron/B12/folate issues, infection or immunity, medication effects, or the patient's health history. "
-            . "Mention normal or improving results only when they are meaningfully reassuring or help explain an abnormal result. ";
-    } else {
-        $basePrompt .= "For single-session reports, cover each out-of-range or flagged high or low result with what it means, common causes, and practical follow-up points to discuss with the patient's doctor. "
-            . "Acknowledge important normal results briefly when they provide useful context. ";
-    }
 
     return $basePrompt . getThinkingInstruction($thinkingLevel);
 }
@@ -270,100 +246,17 @@ function appendMedicalContext(array &$lines, string $medicalContext): void
 }
 
 /**
- * Build a prompt for a single blood test date analysis.
- * Includes historical trend context for each test code present in this session,
- * so the AI can identify improving or worsening patterns.
- *
- * @param array  $test       Full test record with results.
- * @param PDO    $db
- * @param int    $userId
- * @param string $medicalContext
- * @return string
- */
-function buildSingleTestPrompt(array $test, PDO $db, int $userId, string $medicalContext = ''): string
-{
-    $lines = [
-        "Please analyse the following blood test results and provide a thorough plain-English interpretation.",
-        "Where historical data is provided below, identify trends (improving, stable, or worsening) for each marker.",
-        "",
-        "Test date: {$test['test_date']}",
-        "Laboratory: {$test['lab_name']}",
-    ];
-
-    appendMedicalContext($lines, $medicalContext);
-
-    $lines[] = "";
-    $lines[] = "CURRENT RESULTS:";
-    $lines[] = "─────────────────────────────────────";
-
-    $currentCat = null;
-    $testCodes  = [];
-    foreach ($test['results'] as $r) {
-        $testCodes[] = $r['test_code'];
-        if ($r['category'] !== $currentCat) {
-            $lines[] = "";
-            $lines[] = "[ {$r['category']} ]";
-            $currentCat = $r['category'];
-        }
-        $flag  = $r['flag'] ? " *** {$r['flag']} ***" : '';
-        $ref   = $r['ref_range_text'] ?? '';
-        $lines[] = "  {$r['test_name']}: {$r['value_text']} {$r['units']}{$flag}  (ref: {$ref})";
-    }
-
-    // ── Historical trend context ──────────────────────────────────
-    $history = getHistoricalValuesForCodes($db, $userId, $testCodes, (int) $test['id']);
-
-    if (!empty($history)) {
-        // Group by test code for a compact presentation
-        $byCode = [];
-        foreach ($history as $row) {
-            $byCode[$row['test_code']][] = $row;
-        }
-
-        $lines[] = "";
-        $lines[] = "HISTORICAL READINGS FOR THESE TESTS (oldest → newest, for trend analysis):";
-        $lines[] = "─────────────────────────────────────────────────────────────────────────";
-
-        foreach ($byCode as $code => $rows) {
-            $name    = $rows[0]['test_name'] ?? $code;
-            $entries = array_map(static function (array $r): string {
-                $flag = $r['flag'] ? " [{$r['flag']}]" : '';
-                return "{$r['test_date']}: {$r['value_text']} {$r['units']}{$flag}";
-            }, $rows);
-            $lines[] = "  {$name}: " . implode(' | ', $entries);
-        }
-    }
-
-    $lines[] = "";
-    $lines[] = "Please structure your response with the following sections:";
-    $lines[] = "## Overall Assessment";
-    $lines[] = "## Key Findings (both normal and abnormal)";
-    $lines[] = "## Trends Over Time";
-    $lines[] = "For this section, comment on the direction of travel for EACH marker that has prior readings – is it improving, stable, or worsening?";
-    $lines[] = "## Items Requiring Attention";
-    $lines[] = "For this section, address EACH out-of-range result individually with three sub-points: what it means, likely causes, and what the patient could do to improve it (diet, lifestyle, or medical follow-up to discuss with their doctor).";
-    $lines[] = "## Possible Causes and Context";
-    $lines[] = "## Suggested Next Steps";
-    $lines[] = "## Important Note";
-
-    return implode("\n", $lines);
-}
-
-/**
- * Build a prompt for full history analysis.
+ * Build the full-history report prompt.
  *
  * @param array  $allTests
  * @param PDO    $db
- * @param int    $userId
  * @param string $medicalContext
  * @return string
  */
-function buildHistoryPrompt(array $allTests, PDO $db, int $userId, string $medicalContext = ''): string
+function buildReportPrompt(array $allTests, PDO $db, string $medicalContext = ''): string
 {
     $lines = [
-        "Please analyse the following blood test history as a brief plain-English report for the patient.",
-        "Focus on positive/reactive/detected results, out-of-range or flagged results, ongoing abnormalities, worsening trends, and simple connections between related results that may suggest causes or next steps.",
-        "Do not write an exhaustive marker-by-marker report. Keep normal results to a short reassurance summary unless they help explain an abnormal result.",
+        "Please analyse the following blood test history.",
         "",
         "Number of tests: " . count($allTests),
     ];
