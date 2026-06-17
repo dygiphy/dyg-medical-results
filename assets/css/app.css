@@ -1321,6 +1321,16 @@ button { cursor: pointer; font-family: inherit; }
     line-height: 1.6;
 }
 
+.ai-context-field {
+    padding-bottom: var(--sp-4);
+    margin-bottom: var(--sp-4);
+    border-bottom: 1px solid var(--clr-border-light);
+}
+
+.ai-context-textarea {
+    min-height: 112px;
+}
+
 .generate-divider {
     display: flex;
     align-items: center;
@@ -1349,6 +1359,10 @@ button { cursor: pointer; font-family: inherit; }
 .generate-session-row .form-input {
     flex: 1;
     min-width: 0;
+}
+
+.generate-session-btn {
+    white-space: nowrap;
 }
 
 .reports-empty-state {

@@ -45,6 +45,7 @@ if (!checkAiRateLimit($db, $userId)) {
 $body         = json_decode(file_get_contents('php://input'), true);
 $bloodTestId  = isset($body['blood_test_id']) ? (int) $body['blood_test_id'] : null;
 $forceRefresh = !empty($body['force_refresh']);
+$medicalContext = sanitizeMedicalContext($body['medical_context'] ?? '');
 $type         = $bloodTestId ? 'single' : 'history';
 
 try {
@@ -59,10 +60,10 @@ try {
             echo json_encode(['success' => false, 'error' => 'Test not found.']);
             exit;
         }
-        $promptData = buildSingleTestPrompt($test, $patientSex, $patientAge, $db, $userId);
+        $promptData = buildSingleTestPrompt($test, $patientSex, $patientAge, $db, $userId, $medicalContext);
     } else {
         $allTests   = getBloodTestList($db, $userId);
-        $promptData = buildHistoryPrompt($allTests, $db, $userId, $patientSex, $patientAge);
+        $promptData = buildHistoryPrompt($allTests, $db, $userId, $patientSex, $patientAge, $medicalContext);
     }
 
     $hash = hash('sha256', $promptData);
@@ -137,6 +138,48 @@ try {
 // ─── Prompt builders ──────────────────────────────────────────────────
 
 /**
+ * Normalise optional medical history and health context for AI prompts.
+ *
+ * @param mixed $value Raw request value.
+ * @return string Sanitised context text.
+ */
+function sanitizeMedicalContext($value): string
+{
+    if (!is_string($value)) {
+        return '';
+    }
+
+    $context = trim(str_replace(["\r\n", "\r"], "\n", $value));
+    $context = preg_replace("/\n{3,}/", "\n\n", $context) ?? '';
+
+    if (function_exists('mb_substr')) {
+        return mb_substr($context, 0, 4000);
+    }
+
+    return substr($context, 0, 4000);
+}
+
+/**
+ * Add optional medical history and health context to an AI prompt.
+ *
+ * @param array  $lines
+ * @param string $medicalContext
+ * @return void
+ */
+function appendMedicalContext(array &$lines, string $medicalContext): void
+{
+    if ($medicalContext === '') {
+        return;
+    }
+
+    $lines[] = "";
+    $lines[] = "MEDICAL HISTORY AND HEALTH CONTEXT PROVIDED BY THE PATIENT:";
+    $lines[] = $medicalContext;
+    $lines[] = "";
+    $lines[] = "Use this context to interpret patterns and suggest discussion points, but do not treat it as a diagnosis or as complete medical history.";
+}
+
+/**
  * Build a prompt for a single blood test date analysis.
  * Includes historical trend context for each test code present in this session,
  * so the AI can identify improving or worsening patterns.
@@ -146,9 +189,10 @@ try {
  * @param string $age
  * @param PDO    $db
  * @param int    $userId
+ * @param string $medicalContext
  * @return string
  */
-function buildSingleTestPrompt(array $test, string $sex, string $age, PDO $db, int $userId): string
+function buildSingleTestPrompt(array $test, string $sex, string $age, PDO $db, int $userId, string $medicalContext = ''): string
 {
     $lines = [
         "Please analyse the following blood test results and provide a thorough plain-English interpretation.",
@@ -157,10 +201,13 @@ function buildSingleTestPrompt(array $test, string $sex, string $age, PDO $db, i
         "Patient: {$sex}, age {$age}",
         "Test date: {$test['test_date']}",
         "Laboratory: {$test['lab_name']}",
-        "",
-        "CURRENT RESULTS:",
-        "─────────────────────────────────────"
     ];
+
+    appendMedicalContext($lines, $medicalContext);
+
+    $lines[] = "";
+    $lines[] = "CURRENT RESULTS:";
+    $lines[] = "─────────────────────────────────────";
 
     $currentCat = null;
     $testCodes  = [];
@@ -223,18 +270,22 @@ function buildSingleTestPrompt(array $test, string $sex, string $age, PDO $db, i
  * @param int    $userId
  * @param string $sex
  * @param string $age
+ * @param string $medicalContext
  * @return string
  */
-function buildHistoryPrompt(array $allTests, PDO $db, int $userId, string $sex, string $age): string
+function buildHistoryPrompt(array $allTests, PDO $db, int $userId, string $sex, string $age, string $medicalContext = ''): string
 {
     $lines = [
         "Please analyse the following blood test history and identify trends, improvements, deteriorations, and overall patterns over time.",
         "",
         "Patient: {$sex}, age {$age}",
         "Number of tests: " . count($allTests),
-        "",
-        "FULL HISTORY:"
     ];
+
+    appendMedicalContext($lines, $medicalContext);
+
+    $lines[] = "";
+    $lines[] = "FULL HISTORY:";
 
     foreach ($allTests as $test) {
         $lines[] = "";

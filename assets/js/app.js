@@ -18,6 +18,9 @@
     /** Chart.js instances active on the dashboard - destroyed automatically on route change. */
     let dashCharts = [];
 
+    /** Browser storage key for AI report medical context. */
+    const AI_CONTEXT_STORAGE_KEY = 'healthvault_ai_medical_context';
+
     /* ── DOM helpers ─────────────────────────────────────────────── */
 
     /**
@@ -148,6 +151,30 @@
     const bustCache = url => {
         const cacheVersion = App.config?.cache_version || App.config?.version || '1';
         sessionStorage.removeItem(`hv_${cacheVersion}_${url}`);
+    };
+
+    /**
+     * Return the saved medical context used to enrich AI report prompts.
+     * @returns {string}
+     */
+    const getAiMedicalContext = () => {
+        try {
+            return localStorage.getItem(AI_CONTEXT_STORAGE_KEY) || '';
+        } catch (_) {
+            return '';
+        }
+    };
+
+    /**
+     * Persist the medical context entered on the AI Reports page.
+     * @param {string} value
+     */
+    const saveAiMedicalContext = value => {
+        try {
+            localStorage.setItem(AI_CONTEXT_STORAGE_KEY, value);
+        } catch (_) {
+            /* Ignore unavailable browser storage. */
+        }
     };
 
     /* ── Toast ───────────────────────────────────────────────────── */
@@ -1064,7 +1091,7 @@
                 <div class="generate-divider">or analyse a specific session</div>
                 <div class="generate-session-row">
                     <select class="form-input" id="analyse-session-select">${testOptions}</select>
-                    <button class="btn btn-ai btn-sm" onclick="App.analyseSelectedSession()" style="white-space:nowrap">
+                    <button class="btn btn-ai btn-sm generate-session-btn" onclick="App.analyseSelectedSession()">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3m-3.27-6.73-2.12 2.12M7.39 16.61l-2.12 2.12m0-12.85 2.12 2.12M16.61 16.61l2.12 2.12"/></svg>
                         Analyse
                     </button>
@@ -1081,6 +1108,11 @@
                 </div>
 
                 <div class="card card-body mb-3">
+                    <div class="form-group ai-context-field">
+                        <label class="form-label" for="ai-medical-context">Medical history and health context</label>
+                        <textarea id="ai-medical-context" class="form-textarea ai-context-textarea" placeholder="Relevant diagnoses, medications, symptoms, diet, supplements, family history, recent illness, training load, or other context for AI reports.">${esc(getAiMedicalContext())}</textarea>
+                        <div class="form-hint">Saved on this device and included with generated AI report prompts.</div>
+                    </div>
                     <div class="section-title mb-2">Generate New Analysis</div>
                     <p class="generate-desc">A full history analysis covers all your recorded sessions and identifies trends over time.</p>
                     <button class="btn btn-ai btn-full" onclick="App.analyseHistory()">
@@ -1096,6 +1128,13 @@
 
                 ${reportsList}
             `;
+
+            const contextField = $('#ai-medical-context');
+            if (contextField) {
+                contextField.addEventListener('input', event => {
+                    saveAiMedicalContext(event.target.value);
+                });
+            }
         } catch (err) {
             contentEl.innerHTML = renderError(err.message);
         }
@@ -1412,7 +1451,10 @@
             try {
                 const res  = await api('api/analyse.php', {
                     method:  'POST',
-                    body:    { blood_test_id: null },
+                    body:    {
+                        blood_test_id: null,
+                        medical_context: getAiMedicalContext(),
+                    },
                     noCache: true,
                 });
                 const body = $('#ai-body');
@@ -1643,7 +1685,10 @@
             try {
                 const res  = await api('api/analyse.php', {
                     method:  'POST',
-                    body:    { blood_test_id: bloodTestId },
+                    body:    {
+                        blood_test_id: bloodTestId,
+                        medical_context: getAiMedicalContext(),
+                    },
                     noCache: true,
                 });
                 const body = $('#ai-body');
@@ -1748,6 +1793,41 @@
             <div class="empty-state-title">${esc(title)}</div>
             <div class="empty-state-desc">${esc(desc)}</div>
             ${link ? `<a href="${esc(link)}" class="btn btn-primary mt-3">${esc(linkLabel || 'Go')}</a>` : ''}
+        </div>
+    `;
+
+    /**
+     * Return a finite numeric value for charting, including lab threshold values.
+     *
+     * @param {object} row
+     * @returns {number|null}
+     */
+    const chartValue = row => {
+        if (!row || typeof row !== 'object') return null;
+
+        const direct = row.value_numeric ?? row.value;
+        if (direct !== null && direct !== undefined && direct !== '') {
+            const parsed = parseFloat(direct);
+            if (Number.isFinite(parsed)) return parsed;
+        }
+
+        const text = String(row.value_text ?? row.value ?? '').trim();
+        const match = text.match(/^[<>]=?\s*(-?\d+(?:\.\d+)?)/);
+        if (!match) return null;
+
+        const threshold = parseFloat(match[1]);
+        return Number.isFinite(threshold) ? threshold : null;
+    };
+
+    /**
+     * Render a compact dashboard placeholder when a chart is not meaningful.
+     *
+     * @param {string} label
+     * @returns {string}
+     */
+    const renderChartPlaceholder = label => `
+        <div class="result-card-no-chart">
+            <span>${esc(label)}</span>
         </div>
     `;
 
