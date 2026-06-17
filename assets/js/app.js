@@ -342,8 +342,8 @@
                     await Views.encyclopedia();
                     break;
                 case 'reports':
-                    setActiveNav('home');
-                    await Views.home();
+                    setActiveNav('reports');
+                    await Views.reports();
                     break;
                 case 'add':
                     setActiveNav('add');
