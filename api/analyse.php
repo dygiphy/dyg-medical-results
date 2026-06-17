@@ -41,6 +41,7 @@ $exportPrompt = !empty($body['export_prompt']);
 $medicalContext = sanitizeMedicalContext($body['medical_context'] ?? '');
 $selectedModel = sanitizeAnalysisModel($body['model'] ?? AI_MODEL);
 $thinkingLevel = sanitizeThinkingLevel($body['thinking_level'] ?? 'standard');
+$reasoningLevel = mapThinkingLevelToReasoningLevel($thinkingLevel);
 $type         = 'history';
 
 try {
@@ -48,7 +49,7 @@ try {
 
     // ─── Build prompt ────────────────────────────────────────────────
     $allTests = getBloodTestList($db, $userId);
-    $reportPrompt = buildReportPrompt($allTests, $db, $medicalContext, $thinkingLevel);
+    $reportPrompt = buildReportPrompt($allTests, $db, $medicalContext);
     $systemPrompt = $reportPrompt['system'];
     $userPrompt = $reportPrompt['prompt'];
 
@@ -57,7 +58,8 @@ try {
             'success'        => true,
             'analysis_type'  => $type,
             'model'          => $selectedModel,
-            'thinking_level' => $thinkingLevel,
+            'thinking_level'  => $thinkingLevel,
+            'reasoning_level' => $reasoningLevel,
             'system_prompt'  => $systemPrompt,
             'prompt'         => $userPrompt,
         ]);
@@ -70,7 +72,7 @@ try {
         exit;
     }
 
-    $hash = hash('sha256', implode("\n", [$selectedModel, $thinkingLevel, $systemPrompt, $userPrompt]));
+    $hash = hash('sha256', implode("\n", [$selectedModel, $reasoningLevel, $systemPrompt, $userPrompt]));
 
     // ─── Check cache ─────────────────────────────────────────────────
     if (!$forceRefresh) {
@@ -95,9 +97,10 @@ try {
     ]);
 
     $response = $client->prompt([
-        'model'       => $selectedModel,
-        'system'      => $systemPrompt,
-        'prompt'      => $userPrompt,
+        'model'           => $selectedModel,
+        'system'          => $systemPrompt,
+        'prompt'          => $userPrompt,
+        'reasoning_level' => $reasoningLevel,
     ]);
 
     $analysisText = $response['content'] ?? 'No analysis available.';
@@ -188,15 +191,33 @@ function sanitizeThinkingLevel($value): string
 }
 
 /**
+ * Map UI thinking levels to AI API2 middleware reasoning levels.
+ *
+ * @param string $thinkingLevel Safe UI thinking level.
+ * @return string Middleware reasoning level.
+ */
+function mapThinkingLevelToReasoningLevel(string $thinkingLevel): string
+{
+    if ($thinkingLevel === 'fast') {
+        return 'low';
+    }
+
+    if ($thinkingLevel === 'deep') {
+        return 'high';
+    }
+
+    return 'medium';
+}
+
+/**
  * Build the full-history report prompt.
  *
  * @param array  $allTests
  * @param PDO    $db
  * @param string $medicalContext
- * @param string $thinkingLevel
  * @return array{system:string,prompt:string}
  */
-function buildReportPrompt(array $allTests, PDO $db, string $medicalContext, string $thinkingLevel): array
+function buildReportPrompt(array $allTests, PDO $db, string $medicalContext): array
 {
     $systemLines = [
         "You are an experienced GP and pathologist explaining blood test results to the patient in plain English.",
@@ -206,14 +227,6 @@ function buildReportPrompt(array $allTests, PDO $db, string $medicalContext, str
         "Do not diagnose, prescribe treatment, or present unsupported possibilities as facts.",
         "Frame likely explanations and next steps as discussion points for the patient's doctor.",
     ];
-
-    if ($thinkingLevel === 'fast') {
-        $systemLines[] = "Use a concise reasoning pass.";
-    } elseif ($thinkingLevel === 'deep') {
-        $systemLines[] = "Use a deep reasoning pass.";
-    } else {
-        $systemLines[] = "Use a balanced reasoning pass.";
-    }
 
     $promptLines = [
         "Please analyse the following full blood test history as a plain-English report for the patient.",
@@ -235,14 +248,6 @@ function buildReportPrompt(array $allTests, PDO $db, string $medicalContext, str
         "Give a short prioritised checklist of follow-up questions, repeat tests, or checks to ask about. Avoid broad lifestyle advice unless it directly follows from the results.",
         "## Important Note",
     ];
-
-    if ($thinkingLevel === 'fast') {
-        $promptLines[] = "Aim for 350-500 words.";
-    } elseif ($thinkingLevel === 'deep') {
-        $promptLines[] = "Aim for 750-1000 words.";
-    } else {
-        $promptLines[] = "Aim for 500-750 words.";
-    }
 
     $promptLines[] = "";
     $promptLines[] = "RESULTS PROVIDED FOR ANALYSIS:";
