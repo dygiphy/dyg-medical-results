@@ -24,8 +24,11 @@
     /** Chart.js instances active on the dashboard - destroyed automatically on route change. */
     let dashCharts = [];
 
-    /** Browser storage key for AI report medical context. */
+    /** Legacy browser storage key for AI report medical context. */
     const AI_CONTEXT_STORAGE_KEY = 'healthvault_ai_medical_context';
+
+    /** Prefix for user-scoped AI report medical context keys. */
+    const AI_CONTEXT_USER_PREFIX = 'healthvault_ai_medical_context_';
 
     /** Browser storage keys for AI report generation preferences. */
     const AI_MODEL_STORAGE_KEY = 'healthvault_ai_report_model';
@@ -123,6 +126,12 @@
     const apiCacheUserSegment = () => String(App.user?.id || App.user?.username || 'anonymous');
 
     /**
+     * Return the storage key for this user's AI report medical context.
+     * @returns {string}
+     */
+    const aiContextStorageKey = () => `${AI_CONTEXT_USER_PREFIX}${apiCacheUserSegment()}`;
+
+    /**
      * Return a user-scoped key for a cached API response.
      * @param {string} url
      * @returns {string}
@@ -161,6 +170,7 @@
             const previousUserSegment = sessionStorage.getItem(API_CACHE_USER_KEY);
             if (previousUserSegment && previousUserSegment !== userSegment) {
                 clearApiCache();
+                localStorage.removeItem(AI_CONTEXT_STORAGE_KEY);
             }
             sessionStorage.setItem(API_CACHE_USER_KEY, userSegment);
         } catch (_) {
@@ -239,7 +249,7 @@
      */
     const getAiMedicalContext = () => {
         try {
-            return localStorage.getItem(AI_CONTEXT_STORAGE_KEY) || '';
+            return localStorage.getItem(aiContextStorageKey()) || '';
         } catch (_) {
             return '';
         }
@@ -251,7 +261,7 @@
      */
     const saveAiMedicalContext = value => {
         try {
-            localStorage.setItem(AI_CONTEXT_STORAGE_KEY, value);
+            localStorage.setItem(aiContextStorageKey(), value);
         } catch (_) {
             /* Ignore unavailable browser storage. */
         }
