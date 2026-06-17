@@ -21,16 +21,26 @@ $sessionId = AdminSessionManager::getSessionId();
 if ($sessionId) {
     $sessionUser = AdminAuth::validateSession($sessionId);
     $userId      = $sessionUser ? (int) $sessionUser['id'] : 0;
-    AdminAuth::logout($sessionId, $userId);
+
+    if ($userId > 0) {
+        AdminAuth::logout(
+            $sessionId,
+            $userId,
+            $_SERVER['REMOTE_ADDR'] ?? '',
+            $_SERVER['HTTP_USER_AGENT'] ?? ''
+        );
+        RememberMeManager::revokeAllUserTokens($userId);
+    }
 }
 
 $sessionCfg = AdminSessionManager::getConfig();
-RememberMeManager::deleteToken(
+RememberMeManager::clearCookie(
     AdminSessionManager::getCookieDomain(),
+    'User logged out manually',
     $sessionCfg['is_https'] ?? false
 );
 
-AdminSessionManager::destroy();
+AdminSessionManager::clear();
 
 header('Location: ' . AUTH_LOGIN_URL);
 exit;
