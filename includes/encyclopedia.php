@@ -836,6 +836,23 @@ return [
         'high_meaning' => 'High TIBC – characteristic of iron deficiency anaemia. The body produces more transferrin to capture every available iron molecule.',
     ],
 
+    'COPPER' => [
+        'name'         => 'Copper',
+        'short_name'   => 'Copper',
+        'category'     => 'Vitamins & Minerals',
+        'sort_order'   => 78,
+        'units'        => 'umol/L',
+        'ref_low'      => 12.0,
+        'ref_high'     => 22.0,
+        'ref_text'     => '(12-22)',
+        'decimals'     => 0,
+        'description'  => 'Copper is an essential trace mineral used in iron metabolism, connective tissue formation, nervous system function, and antioxidant enzymes.',
+        'why_done'     => 'Measured when investigating liver disease, unexplained neurological symptoms, anaemia, malabsorption, or suspected copper deficiency or excess.',
+        'what_shows'   => 'The amount of circulating copper available for normal enzyme, blood, nerve, and connective tissue function.',
+        'low_meaning'  => 'Low copper can occur with malabsorption, poor intake, excess zinc, or rare inherited conditions. It may contribute to anaemia, low white cells, and nerve symptoms.',
+        'high_meaning' => 'High copper can occur with inflammation, pregnancy, oestrogen therapy, liver disease, or rare copper handling disorders such as Wilson disease.',
+    ],
+
     'MG' => [
         'name'         => 'Magnesium',
         'short_name'   => 'Mg',
@@ -1126,6 +1143,93 @@ return [
     // ═══════════════════════════════════════════════════════
     // URIC ACID
     // ═══════════════════════════════════════════════════════
+    // INFECTIOUS DISEASE SEROLOGY
+    'HEP_C_AB' => [
+        'name'         => 'Hepatitis C Antibody',
+        'short_name'   => 'Hep C Ab',
+        'category'     => 'Infectious Disease Serology',
+        'sort_order'   => 121,
+        'units'        => '',
+        'ref_low'      => null,
+        'ref_high'     => null,
+        'ref_text'     => 'Negative',
+        'decimals'     => 0,
+        'description'  => 'Hepatitis C antibody testing looks for an immune response to hepatitis C virus exposure.',
+        'why_done'     => 'Used to screen for past or current hepatitis C exposure. A reactive result usually needs confirmatory viral RNA testing.',
+        'what_shows'   => 'Whether the immune system has evidence of exposure to hepatitis C.',
+        'low_meaning'  => 'A negative result means no antibody evidence of hepatitis C exposure was detected at the time of testing.',
+        'high_meaning' => 'A positive or reactive result suggests hepatitis C exposure and needs clinical interpretation with confirmatory testing.',
+    ],
+
+    'HEP_B_SAG' => [
+        'name'         => 'Hepatitis B Surface Antigen',
+        'short_name'   => 'HBsAg',
+        'category'     => 'Infectious Disease Serology',
+        'sort_order'   => 122,
+        'units'        => '',
+        'ref_low'      => null,
+        'ref_high'     => null,
+        'ref_text'     => 'Negative',
+        'decimals'     => 0,
+        'description'  => 'Hepatitis B surface antigen is a marker of current hepatitis B infection.',
+        'why_done'     => 'Used to screen for active hepatitis B infection, including acute and chronic infection.',
+        'what_shows'   => 'Whether hepatitis B surface antigen is detectable in the blood.',
+        'low_meaning'  => 'A negative result means no hepatitis B surface antigen was detected.',
+        'high_meaning' => 'A positive result suggests current hepatitis B infection and needs medical follow-up.',
+    ],
+
+    'HEP_B_SAB' => [
+        'name'         => 'Hepatitis B Surface Antibody',
+        'short_name'   => 'HBsAb',
+        'category'     => 'Infectious Disease Serology',
+        'sort_order'   => 123,
+        'units'        => '',
+        'ref_low'      => null,
+        'ref_high'     => null,
+        'ref_text'     => 'Positive if immune',
+        'decimals'     => 0,
+        'description'  => 'Hepatitis B surface antibody reflects immunity to hepatitis B, usually from vaccination or past resolved infection.',
+        'why_done'     => 'Used to check whether someone has immunity to hepatitis B.',
+        'what_shows'   => 'Whether protective hepatitis B surface antibody is present.',
+        'low_meaning'  => 'A negative result means protective hepatitis B surface antibody was not detected.',
+        'high_meaning' => 'A positive result generally indicates immunity to hepatitis B.',
+    ],
+
+    'HBSAB_LEVEL' => [
+        'name'         => 'Hepatitis B Surface Antibody Level',
+        'short_name'   => 'HBsAb Level',
+        'category'     => 'Infectious Disease Serology',
+        'sort_order'   => 124,
+        'units'        => 'IU/L',
+        'ref_low'      => null,
+        'ref_high'     => null,
+        'ref_text'     => '>=10 suggests immunity',
+        'decimals'     => 0,
+        'description'  => 'Hepatitis B surface antibody level quantifies the amount of surface antibody in the blood.',
+        'why_done'     => 'Used to assess whether hepatitis B immunity is likely to be protective.',
+        'what_shows'   => 'The measured antibody level against hepatitis B surface antigen.',
+        'low_meaning'  => 'A low level usually means there is no serological evidence of immunity to hepatitis B.',
+        'high_meaning' => 'A sufficiently high level generally indicates protective immunity to hepatitis B.',
+    ],
+
+    'HBCAB_TOTAL' => [
+        'name'         => 'Hepatitis B Core Antibody Total',
+        'short_name'   => 'HBcAb Total',
+        'category'     => 'Infectious Disease Serology',
+        'sort_order'   => 125,
+        'units'        => '',
+        'ref_low'      => null,
+        'ref_high'     => null,
+        'ref_text'     => 'Negative',
+        'decimals'     => 0,
+        'description'  => 'Total hepatitis B core antibody detects antibodies to the core part of the hepatitis B virus.',
+        'why_done'     => 'Used with other hepatitis B markers to identify previous or current natural infection.',
+        'what_shows'   => 'Whether there is antibody evidence of past or current hepatitis B infection.',
+        'low_meaning'  => 'A negative result means no hepatitis B core antibody was detected.',
+        'high_meaning' => 'A positive result suggests previous or current hepatitis B infection and needs interpretation with other hepatitis B markers.',
+    ],
+
+    // URIC ACID
     'UA' => [
         'name'         => 'Uric Acid',
         'short_name'   => 'Uric Acid',
@@ -1163,6 +1267,25 @@ return [
         'high_meaning' => 'High cortisol – Cushing\'s syndrome causes weight gain (especially central), high blood pressure, diabetes, mood disturbance, and easy bruising.',
     ],
 
+    // ALPHA-1 ANTITRYPSIN
+    'A1AT' => [
+        'name'         => 'Alpha-1 Antitrypsin',
+        'short_name'   => 'A1AT',
+        'category'     => 'Liver Function',
+        'sort_order'   => 49,
+        'units'        => 'g/L',
+        'ref_low'      => 0.9,
+        'ref_high'     => 2.0,
+        'ref_text'     => '(0.9-2.0)',
+        'decimals'     => 1,
+        'description'  => 'Alpha-1 antitrypsin is a protective protein made mainly by the liver. It helps protect lung tissue from enzyme damage and can be relevant in liver disease.',
+        'why_done'     => 'Measured when investigating unexplained liver enzyme abnormalities, early emphysema, or suspected alpha-1 antitrypsin deficiency.',
+        'what_shows'   => 'The blood level of alpha-1 antitrypsin available to protect tissues from enzyme damage.',
+        'low_meaning'  => 'Low alpha-1 antitrypsin can suggest inherited deficiency, which may increase risk of liver disease and lung disease.',
+        'high_meaning' => 'High alpha-1 antitrypsin can occur during inflammation because it behaves as an acute phase protein.',
+    ],
+
+    // HORMONES
     'DHEAS' => [
         'name'         => 'DHEA-S',
         'short_name'   => 'DHEA-S',

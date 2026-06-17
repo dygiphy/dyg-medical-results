@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 ## [Unreleased]
 
 ### Added
+- **Catherine Ashley 29-May-2026 results support** - added encyclopedia entries for copper, alpha-1 antitrypsin, hepatitis C antibody, hepatitis B surface antigen, hepatitis B surface antibody, hepatitis B surface antibody level, and hepatitis B core antibody so the new production import renders with full marker metadata.
 - **Root `.htaccess` for `apps.dygiphy.com.au`** – deployed server-wide security hardening at the document root covering all applications: disables directory listing (`Options -Indexes`), enforces HTTPS, blocks TRACE method, blocks dotfiles, blocks sensitive directories (`config/`, `logs/`, `schema/`, `tools/`, `storage/`, `includes/`, `standalone-auth-package/`, `cron/`, `vendor/`, `node_modules/`), blocks sensitive file types (`.sql`, `.log`, `.bak`, `.env`, `.md`, `.cfg`, etc.), blocks `error_log` files, blocks package manager files, allows `manifest.json` for PWA, adds security headers (HSTS, `X-Content-Type-Options`, `X-Frame-Options`, `X-XSS-Protection`, `Referrer-Policy`, `Permissions-Policy`), and suppresses `X-Powered-By`.
 - **App-level `.htaccess`** – defence-in-depth `.htaccess` in the medical-results app root with directory blocking, file type blocking, security headers, and PHP error display suppression for production.
 
