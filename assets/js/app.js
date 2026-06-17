@@ -1848,13 +1848,18 @@
         const refStr   = fmtRef(r);
         const hasRef   = r.ref_range_low !== null || r.ref_range_high !== null;
         const histPts  = trendData?.data || [];
-        const hasTrend = histPts.length >= 2;
+        const numericPts = histPts
+            .map(p => ({ ...p, value: chartValue(p) }))
+            .filter(p => p.value !== null);
+        const hasTrend = numericPts.length >= 2;
+        const currentValue = chartValue(r);
 
         // Historical min/max across all readings for this marker
-        const histVals = histPts.map(p => parseFloat(p.value)).filter(v => !isNaN(v));
+        const histVals = numericPts.map(p => p.value);
         const histMin  = histVals.length ? Math.min(...histVals) : '';
         const histMax  = histVals.length ? Math.max(...histVals) : '';
-        const sparkPts = hasTrend ? histPts.slice(-10) : [];
+        const sparkPts = hasTrend ? numericPts.slice(-10) : [];
+        const hasReadings = histPts.length > 0;
 
         return `
         <div class="result-card status-${esc(status)}"
@@ -1872,19 +1877,19 @@
             </div>
             <div class="result-card-ref">${refStr ? 'Ref: ' + refStr + (r.units ? ' ' + esc(r.units) : '') : '&nbsp;'}</div>
             <div class="result-card-bullet-wrap">
-                ${hasRef && r.value_numeric !== null ? `<canvas class="bullet-canvas" height="40"
-                    data-value="${r.value_numeric}"
+                ${hasRef && currentValue !== null ? `<canvas class="bullet-canvas" height="40"
+                    data-value="${currentValue}"
                     data-low="${r.ref_range_low ?? ''}"
                     data-high="${r.ref_range_high ?? ''}"
                     data-hist-min="${histMin}"
                     data-hist-max="${histMax}"
-                    data-direction="${r.direction ?? 'range'}"></canvas>` : '<div class="result-card-no-chart"></div>'}
+                    data-direction="${r.direction ?? 'range'}"></canvas>` : renderChartPlaceholder(currentValue === null ? 'Text result' : 'No reference range')}
             </div>
             <div class="result-card-spark-wrap">
                 ${hasTrend ? `<canvas class="spark-canvas" height="96"
                     data-points='${esc(JSON.stringify(sparkPts))}'
                     data-low="${trendData?.ref_range_low ?? ''}"
-                    data-high="${trendData?.ref_range_high ?? ''}"></canvas>` : '<div class="result-card-no-chart"></div>'}
+                    data-high="${trendData?.ref_range_high ?? ''}"></canvas>` : renderChartPlaceholder(hasReadings ? 'Needs two numeric readings' : 'First reading')}
             </div>
             <div class="result-card-footer">
                 <span class="result-card-readings">${hasTrend ? histPts.length + ' reading' + (histPts.length !== 1 ? 's' : '') : 'First reading'}</span>
@@ -2183,10 +2188,12 @@
                 const d = new Date(p.date + 'T00:00:00');
                 return {
                     x: d.getTime(),
-                    y: parseFloat(p.value),
+                    y: chartValue(p),
                     date: d,
                 };
-            });
+            }).filter(pt => pt.y !== null);
+
+            if (dataPoints.length < 2) return null;
 
             const timestamps = dataPoints.map(pt => pt.x);
             const minTime = Math.min(...timestamps);

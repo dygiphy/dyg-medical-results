@@ -14,6 +14,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 - **App-level `.htaccess`** – defence-in-depth `.htaccess` in the medical-results app root with directory blocking, file type blocking, security headers, and PHP error display suppression for production.
 
 ### Fixed
+- **Dashboard chart placeholders** - threshold readings such as eGFR `>90` now render numeric dashboard charts, and text-only or single-reading markers show explicit chart placeholders instead of empty blocks.
 - **`api/analyse.php` – removed hardcoded Windows path** – removed the runtime `copy()` that pulled `AIApiClient.php` from `B:/wamp64/www/ai-api2/` during request handling. The file is now simply `require_once`'d from `includes/` where it already exists.
 
 ### Security
