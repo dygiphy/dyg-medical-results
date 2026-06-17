@@ -246,7 +246,6 @@ function buildReportPrompt(array $allTests, PDO $db, string $medicalContext): ar
         "Briefly mention normal, stable, or improving areas that meaningfully reduce concern. Use 2-4 bullets.",
         "## Questions for Your Doctor",
         "Give a short prioritised checklist of follow-up questions, repeat tests, or checks to ask about. Avoid broad lifestyle advice unless it directly follows from the results.",
-        "## Important Note",
     ];
 
     $promptLines[] = "";

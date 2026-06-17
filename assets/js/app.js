@@ -1489,9 +1489,6 @@
                         <span>${r.tokens_used ? r.tokens_used.toLocaleString() + ' tokens' : ''}</span>
                         ${r.cost_usd != null ? `<span>$${Number(r.cost_usd).toFixed(4)}</span>` : ''}
                     </div>
-                    <div class="ai-note-box">
-                        This analysis is provided for general information only and is not a substitute for professional medical advice. Always consult your doctor about your results.
-                    </div>
                 `;
             } catch (err) {
                 const body = $('#ai-body');
@@ -1583,9 +1580,6 @@
                         <span>${esc(res.model || '')}</span>
                         <span>${res.tokens ? res.tokens.toLocaleString() + ' tokens' : ''}</span>
                         ${res.cost_usd != null ? `<span>$${Number(res.cost_usd).toFixed(4)}</span>` : ''}
-                    </div>
-                    <div class="ai-note-box">
-                        This analysis is provided for general information only and is not a substitute for professional medical advice. Always consult your doctor about your results.
                     </div>
                 `;
             } catch (err) {
@@ -1762,9 +1756,6 @@
                         <span>${esc(res.model || '')}</span>
                         <span>${res.tokens ? res.tokens.toLocaleString() + ' tokens' : ''}</span>
                         ${res.cost_usd != null ? `<span>$${Number(res.cost_usd).toFixed(4)}</span>` : ''}
-                    </div>
-                    <div class="ai-note-box">
-                        This analysis is provided for general information only and is not a substitute for professional medical advice. Always consult your doctor about your results.
                     </div>
                 `;
             } catch (err) {
