@@ -47,10 +47,10 @@ try {
     set_time_limit(360);
 
     // ─── Build prompt ────────────────────────────────────────────────
-    $allTests   = getBloodTestList($db, $userId);
-    $promptData = buildReportPrompt($allTests, $db, $medicalContext);
-
-    $systemPrompt = buildAnalysisSystemPrompt($thinkingLevel);
+    $allTests = getBloodTestList($db, $userId);
+    $reportPrompt = buildReportPrompt($allTests, $db, $medicalContext, $thinkingLevel);
+    $systemPrompt = $reportPrompt['system'];
+    $userPrompt = $reportPrompt['prompt'];
 
     if ($exportPrompt) {
         echo json_encode([
@@ -59,7 +59,7 @@ try {
             'model'          => $selectedModel,
             'thinking_level' => $thinkingLevel,
             'system_prompt'  => $systemPrompt,
-            'prompt'         => $promptData,
+            'prompt'         => $userPrompt,
         ]);
         exit;
     }
@@ -70,7 +70,7 @@ try {
         exit;
     }
 
-    $hash = hash('sha256', implode("\n", [$selectedModel, $thinkingLevel, $promptData]));
+    $hash = hash('sha256', implode("\n", [$selectedModel, $thinkingLevel, $systemPrompt, $userPrompt]));
 
     // ─── Check cache ─────────────────────────────────────────────────
     if (!$forceRefresh) {
@@ -97,7 +97,7 @@ try {
     $response = $client->prompt([
         'model'       => $selectedModel,
         'system'      => $systemPrompt,
-        'prompt'      => $promptData,
+        'prompt'      => $userPrompt,
     ]);
 
     $analysisText = $response['content'] ?? 'No analysis available.';
@@ -188,113 +188,82 @@ function sanitizeThinkingLevel($value): string
 }
 
 /**
- * Build the system prompt for a full-history report.
- *
- * @param string $thinkingLevel Requested report depth.
- * @return string System prompt text.
- */
-function buildAnalysisSystemPrompt(string $thinkingLevel): string
-{
-    $basePrompt = "You are an experienced GP and pathologist explaining blood test results to the patient in plain English. "
-        . "Write in a calm, practical, patient-friendly style in a voice directly to the patient for someone who wants to understand what matters, what might be connected, and what to ask their doctor next. "
-        . "Use clear markdown-style headings (##). "
-        . "Avoid medical jargon where possible. If a medical term is useful, explain it briefly in everyday language. "
-        . "Provide the patient with likely explanations for exceptional results, while looking for overall diagnostic patterns across results and over time. "
-        . "Do not pad the report with generic health advice or marker-by-marker commentary when it does not help the patient understand what matters. ";
-
-
-    return $basePrompt . getThinkingInstruction($thinkingLevel);
-}
-
-/**
- * Return model-agnostic thinking guidance for the report prompt.
- *
- * @param string $thinkingLevel
- * @return string
- */
-function getThinkingInstruction(string $thinkingLevel): string
-{
-    if ($thinkingLevel === 'fast') {
-        return 'Use a concise reasoning pass. Prioritise the results most likely to matter to the patient, major changes over time, simple connections between related results, and practical next steps. Aim for 350-500 words for full-history reports.';
-    }
-
-    if ($thinkingLevel === 'deep') {
-        return 'Use a deep reasoning pass. Compare results across time, explain how related results may fit together, separate likely important changes from minor variation, and give focused doctor-discussion points. Aim for 750-1000 words for full-history reports.';
-    }
-
-    return 'Use a balanced reasoning pass. Cover important trends, abnormal values, positive results, and simple connections between related results with enough context for an informed patient. Aim for 500-750 words for full-history reports.';
-}
-
-/**
- * Add optional medical history and health context to an AI prompt.
- *
- * @param array  $lines
- * @param string $medicalContext
- * @return void
- */
-function appendMedicalContext(array &$lines, string $medicalContext): void
-{
-    if ($medicalContext === '') {
-        return;
-    }
-
-    $lines[] = "";
-    $lines[] = "MEDICAL HISTORY AND HEALTH CONTEXT PROVIDED BY THE PATIENT:";
-    $lines[] = $medicalContext;
-    $lines[] = "";
-    $lines[] = "Use this context to interpret patterns and suggest discussion points, but do not treat it as a diagnosis or as complete medical history.";
-}
-
-/**
  * Build the full-history report prompt.
  *
  * @param array  $allTests
  * @param PDO    $db
  * @param string $medicalContext
- * @return string
+ * @param string $thinkingLevel
+ * @return array{system:string,prompt:string}
  */
-function buildReportPrompt(array $allTests, PDO $db, string $medicalContext = ''): string
+function buildReportPrompt(array $allTests, PDO $db, string $medicalContext, string $thinkingLevel): array
 {
-    $lines = [
+    $systemLines = [
+        "You are an experienced GP and pathologist explaining blood test results to the patient in plain English.",
+        "Write in a calm, practical, patient-friendly style in a voice directly to the patient for someone who wants to understand what matters, what might be connected, and what to ask their doctor next.",
+        "Use clear markdown-style headings (##).",
+        "Avoid medical jargon where possible. If a medical term is useful, explain it briefly in everyday language.",
+        "Provide the patient with likely explanations for exceptional results, while looking for overall diagnostic patterns across results and over time.",
+        "Do not pad the report with generic health advice or marker-by-marker commentary when it does not help the patient understand what matters.",
+    ];
+
+    if ($thinkingLevel === 'fast') {
+        $systemLines[] = "Use a concise reasoning pass. Prioritise the results most likely to matter to the patient, major changes over time, simple connections between related results, and practical next steps. Aim for 350-500 words for full-history reports.";
+    } elseif ($thinkingLevel === 'deep') {
+        $systemLines[] = "Use a deep reasoning pass. Compare results across time, explain how related results may fit together, separate likely important changes from minor variation, and give focused doctor-discussion points. Aim for 750-1000 words for full-history reports.";
+    } else {
+        $systemLines[] = "Use a balanced reasoning pass. Cover important trends, abnormal values, positive results, and simple connections between related results with enough context for an informed patient. Aim for 500-750 words for full-history reports.";
+    }
+
+    $promptLines = [
         "Please analyse the following blood test history.",
         "",
         "Number of tests: " . count($allTests),
     ];
 
-    appendMedicalContext($lines, $medicalContext);
+    if ($medicalContext !== '') {
+        $promptLines[] = "";
+        $promptLines[] = "MEDICAL HISTORY AND HEALTH CONTEXT PROVIDED BY THE PATIENT:";
+        $promptLines[] = $medicalContext;
+        $promptLines[] = "";
+        $promptLines[] = "Use this context to interpret patterns and suggest discussion points, but do not treat it as a diagnosis or as complete medical history.";
+    }
 
-    $lines[] = "";
-    $lines[] = "FULL HISTORY:";
+    $promptLines[] = "";
+    $promptLines[] = "FULL HISTORY:";
 
     foreach ($allTests as $test) {
-        $lines[] = "";
-        $lines[] = "─── {$test['test_date']} | {$test['lab_name']} ───────────────";
+        $promptLines[] = "";
+        $promptLines[] = "--- {$test['test_date']} | {$test['lab_name']} ---";
         $results = getTestResults($db, (int) $test['id']);
         $currentCat = null;
         foreach ($results as $r) {
             if ($r['category'] !== $currentCat) {
-                $lines[] = "  [{$r['category']}]";
+                $promptLines[] = "  [{$r['category']}]";
                 $currentCat = $r['category'];
             }
             $flag = $r['flag'] ? " [{$r['flag']}]" : '';
             $ref = !empty($r['ref_range_text']) ? " (ref: {$r['ref_range_text']})" : '';
-            $lines[] = "    {$r['test_name']}: {$r['value_text']} {$r['units']}{$flag}{$ref}";
+            $promptLines[] = "    {$r['test_name']}: {$r['value_text']} {$r['units']}{$flag}{$ref}";
         }
     }
 
-    $lines[] = "";
-    $lines[] = "Please structure your response with the following sections:";
-    $lines[] = "## At a Glance";
-    $lines[] = "Give 3-5 short bullets covering the results most likely to matter to the patient.";
-    $lines[] = "## Results to Follow Up";
-    $lines[] = "Cover only positive/reactive/detected results, out-of-range results, ongoing abnormalities, worsening trends, or important changes. For each item, explain what was seen, common reasons it can happen, and one practical next step to discuss with the doctor.";
-    $lines[] = "## How the Results Fit Together";
-    $lines[] = "Explain any useful links between related results and the patient's medical history/context in plain English. Only include links supported by the data, and clearly say when something is only a possibility.";
-    $lines[] = "## Reassuring Signs";
-    $lines[] = "Briefly mention normal, stable, or improving areas that meaningfully reduce concern. Use 2-4 bullets.";
-    $lines[] = "## Questions for Your Doctor";
-    $lines[] = "Give a short prioritised checklist of follow-up questions, repeat tests, or checks to ask about. Avoid broad lifestyle advice unless it directly follows from the results.";
-    $lines[] = "## Important Note";
+    $promptLines[] = "";
+    $promptLines[] = "Please structure your response with the following sections:";
+    $promptLines[] = "## At a Glance";
+    $promptLines[] = "Give 3-5 short bullets covering the results most likely to matter to the patient.";
+    $promptLines[] = "## Results to Follow Up";
+    $promptLines[] = "Cover only positive/reactive/detected results, out-of-range results, ongoing abnormalities, worsening trends, or important changes. For each item, explain what was seen, common reasons it can happen, and one practical next step to discuss with the doctor.";
+    $promptLines[] = "## How the Results Fit Together";
+    $promptLines[] = "Explain any useful links between related results and the patient's medical history/context in plain English. Only include links supported by the data, and clearly say when something is only a possibility.";
+    $promptLines[] = "## Reassuring Signs";
+    $promptLines[] = "Briefly mention normal, stable, or improving areas that meaningfully reduce concern. Use 2-4 bullets.";
+    $promptLines[] = "## Questions for Your Doctor";
+    $promptLines[] = "Give a short prioritised checklist of follow-up questions, repeat tests, or checks to ask about. Avoid broad lifestyle advice unless it directly follows from the results.";
+    $promptLines[] = "## Important Note";
 
-    return implode("\n", $lines);
+    return [
+        'system' => implode(' ', $systemLines),
+        'prompt' => implode("\n", $promptLines),
+    ];
 }
