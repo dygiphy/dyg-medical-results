@@ -18,10 +18,10 @@ $db->exec($sql);
 $db->exec(file_get_contents(dirname(__DIR__) . '/schema/schema.sql'));
 foreach ([['owner','super_admin'],['member','readonly']] as $i => [$username,$role]) {
     $q = $db->prepare('INSERT INTO admin_users (id,username,email,display_name,role,is_active,password_hash) VALUES (?,?,?,?,?,1,?)');
-    $q->execute([$i+1,$username,$username.'@fixture.invalid','Synthetic '.ucfirst($username),$role,password_hash('Synthetic-password-123',PASSWORD_BCRYPT)]);
-    $db->exec("INSERT INTO blood_tests (id,user_id,test_date,lab_name) VALUES (".($i+1).",".($i+1).",'2026-01-01','Synthetic lab')");
-    $db->exec("INSERT INTO test_results (blood_test_id,test_code,value_numeric) VALUES (".($i+1).",'fixture',".(10+$i).")");
-    $db->exec("INSERT INTO ai_analyses (user_id,prompt_hash,response_text) VALUES (".($i+1).",'fixture".$i."','Synthetic report')");
+    $q->execute([$i+2,$username,$username.'@fixture.invalid','Synthetic '.ucfirst($username),$role,password_hash('Synthetic-password-123',PASSWORD_BCRYPT)]);
+    $db->exec("INSERT INTO blood_tests (id,user_id,test_date,lab_name) VALUES (".($i+2).",".($i+2).",'2026-01-01','Synthetic lab')");
+    $db->exec("INSERT INTO test_results (blood_test_id,test_code,value_numeric) VALUES (".($i+2).",'fixture',".(10+$i).")");
+    $db->exec("INSERT INTO ai_analyses (user_id,prompt_hash,response_text) VALUES (".($i+2).",'fixture".$i."','Synthetic report')");
 }
 $config = <<<'CONFIG'
 <?php

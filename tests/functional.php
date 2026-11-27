@@ -23,24 +23,24 @@ function snapshot(PDO $db): string {
 }
 $before=snapshot($db); medical_install_identity_schema($db); medical_install_identity_schema($db);
 check(snapshot($db)===$before,'Repeat migration preserves accounts, password hashes, roles and all medical data');
-check(getBloodTest($db,2,1)===null,'Cross-account read denied');
-check(count(getBloodTestList($db,1))===1 && count(getBloodTestList($db,2))===1,'Each account owns its original records');
+check(getBloodTest($db,3,2)===null,'Cross-account read denied');
+check(count(getBloodTestList($db,2))===1 && count(getBloodTestList($db,3))===1,'Each account owns its original records');
 $login=AdminAuth::authenticate('member','Synthetic-password-123','127.0.0.1');
-check($login['user']['role']==='readonly' && (int)$login['user']['id']===2,'Native ID and role preserved');
+check($login['user']['role']==='readonly' && (int)$login['user']['id']===3,'Native ID and role preserved');
 AdminSessionManager::store($login['session'],$login['user']);
 check(medical_browser_user()['role']==='readonly','Actual app resolver accepts native account');
 check(!AdminAuth::hasRole('readonly','admin') && AdminAuth::hasRole('super_admin','admin'),'Original administrator boundary');
 AdminAuth::destroySession($login['session']['session_id']); $_SESSION=[];
 // Native and central remembered credentials remain separate.
-RememberMeManager::createToken(2,'127.0.0.1','fixture','',false);
-$token=$db->query('SELECT * FROM auth_tokens WHERE user_id=2')->fetch(PDO::FETCH_ASSOC);
+RememberMeManager::createToken(3,'127.0.0.1','fixture','',false);
+$token=$db->query('SELECT * FROM auth_tokens WHERE user_id=3')->fetch(PDO::FETCH_ASSOC);
 check($token!==false,'Native remembered credential issued');
 // Fixture gate uses explicit links and a mutable synthetic grant authority.
 $cfg=new Config(true,'https://login.fixture.invalid','medical-results-test','synthetic-secret',
     'https://login.fixture.invalid/authorize','https://login.fixture.invalid/token',
     'https://app.fixture.invalid/identity.php',['fixture'=>"-----BEGIN PUBLIC KEY-----\nfixture"],'client_secret_basic','form_post');
 $version='grant-1'; $outage=false; $active=true;
-$db->prepare('REPLACE INTO medical_identity_links VALUES (?,?,?)')->execute([$cfg->issuer,'subject-fixture',2]);
+$db->prepare('REPLACE INTO medical_identity_links VALUES (?,?,?)')->execute([$cfg->issuer,'subject-fixture',3]);
 $gate=new SessionGate($cfg,static function() use (&$version,&$outage): ?string {if($outage){throw new GrantUnavailable('fixture');} return $version;},
     medical_identity_link(...),static function(int $id) use ($db,&$active): bool {return $active && (bool)$db->query('SELECT is_active FROM admin_users WHERE id='.(int)$id)->fetchColumn();});
 $cookie=null;
@@ -48,8 +48,8 @@ $remember=new RememberedSession($db,$gate,MEDICAL_IDENTITY_COOKIE,'/',RememberMe
     static function($name,$value,$options) use (&$cookie):bool {$cookie=$value; return true;});
 $runtime=['gate'=>$gate,'remember'=>$remember];
 check($gate->establish($_SESSION,new Subject($cfg->issuer,'unlinked'))===null,'No email or implicit account linking');
-check($gate->establish($_SESSION,new Subject($cfg->issuer,'subject-fixture'))===2,'Exact case-sensitive link maps existing account');
-$user=Database::findOne('admin_users',['id'=>2]); medical_identity_start($user,false);
+check($gate->establish($_SESSION,new Subject($cfg->issuer,'subject-fixture'))===3,'Exact case-sensitive link maps existing account');
+$user=Database::findOne('admin_users',['id'=>3]); medical_identity_start($user,false);
 check(medical_identity_user($user,$runtime)['role']==='readonly','Central gate preserves original role');
 check($db->query('SELECT COUNT(*) FROM dyg_identity_remember')->fetchColumn()==0,'Unchecked central login is session-only');
 $remember->issue($_SESSION); $savedCookie=$cookie; $_COOKIE[MEDICAL_IDENTITY_COOKIE]=$savedCookie;
@@ -60,9 +60,9 @@ check($_SESSION===$state && $db->query('SELECT COUNT(*) FROM dyg_identity_rememb
 $outage=false;
 check(medical_identity_user($user,$runtime)!==null,'Transient outage recovers on fresh check');
 AdminAuth::destroySession(AdminSessionManager::getSessionId()); $_SESSION=[];
-check((int)medical_identity_user(null,$runtime)['id']===2,'Lost PHP/native session restores marked central account');
+check((int)medical_identity_user(null,$runtime)['id']===3,'Lost PHP/native session restores marked central account');
 $version='grant-2';
-check(medical_identity_user(Database::findOne('admin_users',['id'=>2]),$runtime)===null,'Regrant cannot revive old central session');
+check(medical_identity_user(Database::findOne('admin_users',['id'=>3]),$runtime)===null,'Regrant cannot revive old central session');
 check(SessionGate::isFederated($_SESSION),'Denied marker prevents native fallback');
 check($db->query('SELECT COUNT(*) FROM dyg_identity_remember')->fetchColumn()==0,'Definitive denial revokes central credential');
 $_SESSION=[]; $_COOKIE=[];
@@ -74,7 +74,7 @@ $gate->establish($_SESSION,new Subject($cfg->issuer,'subject-fixture')); medical
 check(medical_identity_user($user,null)===null,'Flag off invalidates existing central native session');
 // Explicit legacy plaintext and new marked reset tokens both work without sending mail.
 $legacy=bin2hex(random_bytes(32));
-$db->prepare('UPDATE admin_users SET password_reset_token=?,password_reset_expires=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 HOUR) WHERE id=2')->execute([$legacy]);
+$db->prepare('UPDATE admin_users SET password_reset_token=?,password_reset_expires=DATE_ADD(UTC_TIMESTAMP(),INTERVAL 1 HOUR) WHERE id=3')->execute([$legacy]);
 check(AdminAuth::resetPasswordWithToken($legacy,'Synthetic-password-123'),'Outstanding legacy reset survives upgrade');
 $new=AdminAuth::requestPasswordReset('member@fixture.invalid');
 check(is_string($new) && AdminAuth::resetPasswordWithToken($new,'Synthetic-password-123'),'New marked reset compatible with upgrade');
