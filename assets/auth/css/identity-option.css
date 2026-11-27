@@ -1,0 +1,7 @@
+.dyg-provider-button { display: flex; align-items: center; justify-content: center; gap: 14px; box-sizing: border-box; width: 100%; min-height: 58px; padding: 11px 20px; border: 1px solid #b7c8d9; border-radius: 9px; background: #fff; color: #293e53; font: 600 15px/1.4 system-ui, sans-serif; text-decoration: none; transition: background .15s, border-color .15s, box-shadow .15s; }
+.dyg-provider-button img { flex: 0 0 22px; width: 22px; height: 22px; object-fit: contain; }
+.dyg-provider-button:hover { background: #f1f6fc; color: #293e53; border-color: #91b1db; box-shadow: 0 2px 8px #3e4b5c12; text-decoration: none; }
+.dyg-provider-button:focus-visible { outline: 3px solid #91b1db; outline-offset: 3px; }
+.dyg-provider-divider { display: flex; gap: 14px; align-items: center; margin: 24px 0; color: var(--auth-text, var(--dyg-login-text, #253749)); font: 500 13px/1.5 system-ui, sans-serif; }
+.dyg-provider-divider::before, .dyg-provider-divider::after { content: ''; flex: 1; height: 1px; background: #8493a3; }
+.dyg-provider-section { margin-bottom: 24px; }

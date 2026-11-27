@@ -16,6 +16,8 @@ use StandaloneAuth\Auth\AdminAuth;
 use StandaloneAuth\Auth\RememberMeManager;
 
 AdminSessionManager::init();
+require_once APP_ROOT . '/includes/identity.php';
+try { medical_identity_end(); } catch (Throwable) { /* Continue native logout even when storage is unavailable. */ }
 
 $sessionId = AdminSessionManager::getSessionId();
 if ($sessionId) {
@@ -40,6 +42,10 @@ RememberMeManager::clearCookie(
     $sessionCfg['is_https'] ?? false
 );
 
+// Clear the app-scoped host-only cookie as well as the package's legacy root cookies.
+$cookie = session_get_cookie_params();
+setcookie(session_name(), '', ['expires' => time() - 3600, 'path' => $cookie['path'],
+    'domain' => $cookie['domain'], 'secure' => $cookie['secure'], 'httponly' => true, 'samesite' => 'Lax']);
 AdminSessionManager::clear();
 
 header('Location: ' . AUTH_LOGIN_URL);

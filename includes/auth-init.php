@@ -18,6 +18,19 @@ use StandaloneAuth\Auth\RememberMeManager;
 // Unique cookie name prevents cross-app session contamination
 RememberMeManager::setCookieName('healthvault_remember');
 
+// The legacy AdminAuth reset writer stored raw tokens, not unmarked hashes.
+define('AUTH_LEGACY_RESET_TOKEN_FORMAT', 'plain');
+define('AUTH_SESSION_COOKIE_PATH', BASE_URL);
+
+// Keep the existing session name, but give pages and nested APIs one host-only path.
+if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
+    session_name('ADMIN_SESSION');
+    session_set_cookie_params(['lifetime' => 0, 'path' => BASE_URL, 'domain' => '',
+        'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        'httponly' => true, 'samesite' => 'Lax']);
+    session_start(['use_strict_mode' => true]);
+}
+
 // Auth log
 $logDir = LOGS_PATH;
 if (!is_dir($logDir)) {

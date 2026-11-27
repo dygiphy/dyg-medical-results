@@ -1,0 +1,23 @@
+{
+  "document_type": "identity-application-registration-request",
+  "application_id": "medical-results",
+  "environment": "production",
+  "display_name": "HealthVault - Medical Results",
+  "description": "Personal medical result history and trend tracking; preserve existing record ownership and native permissions.",
+  "application_url": "https://apps.dygiphy.com.au/medical-results/",
+  "logo_url": "https://apps.dygiphy.com.au/medical-results/assets/icons/icon-192.png",
+  "integration": "standalone-php",
+  "callback_urls": ["https://apps.dygiphy.com.au/medical-results/identity.php"],
+  "logout_callback_urls": [],
+  "confidential_client": true,
+  "pkce_method": "S256",
+  "response_mode": "form_post",
+  "requested_scopes": ["openid"],
+  "account_mode": "existing-links-only",
+  "supported_local_roles": ["super_admin", "admin", "editor", "readonly"],
+  "observed_production_roles": ["super_admin", "readonly"],
+  "provisioning_default_role": null,
+  "remembered_login_days": 3650,
+  "secrets_delivery": "approved private Medical Results-only store outside all document roots, arranged out of band",
+  "status": "prepared-not-submitted"
+}

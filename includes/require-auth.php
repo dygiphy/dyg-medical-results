@@ -15,45 +15,8 @@ use StandaloneAuth\Auth\AdminSessionManager;
 use StandaloneAuth\Auth\AdminAuth;
 use StandaloneAuth\Auth\RememberMeManager;
 
-AdminSessionManager::init();
-
-$sessionId = AdminSessionManager::getSessionId();
-$authUser  = null;
-
-if ($sessionId) {
-    $authUser = AdminAuth::validateSession($sessionId);
-}
-
-// Fall back to remember-me token if session is absent
-if (!$authUser) {
-    $sessionCfg = AdminSessionManager::getConfig();
-    $userId = RememberMeManager::validateToken(
-        AdminSessionManager::getCookieDomain(),
-        $sessionCfg['is_https'] ?? false
-    );
-
-    if ($userId) {
-        try {
-            $userData = \StandaloneAuth\Core\Database::findOne('admin_users', [
-                'id'        => $userId,
-                'is_active' => true,
-            ]);
-
-            if ($userData) {
-                $sessionData = AdminAuth::createSession(
-                    $userId,
-                    $_SERVER['REMOTE_ADDR'] ?? '',
-                    $_SERVER['HTTP_USER_AGENT'] ?? '',
-                    true
-                );
-                AdminSessionManager::store($sessionData, $userData);
-                $authUser = $userData;
-            }
-        } catch (Exception $e) {
-            // Silent – unauthenticated path handled below
-        }
-    }
-}
+require_once __DIR__ . '/browser-auth.php';
+$authUser = medical_browser_user();
 
 if (!$authUser) {
     $isAjax = !empty($_SERVER['HTTP_X_REQUESTED_WITH'])
@@ -63,7 +26,8 @@ if (!$authUser) {
     $acceptsJson = !$isAjax && isset($_SERVER['HTTP_ACCEPT'])
         && strpos($_SERVER['HTTP_ACCEPT'], 'application/json') !== false;
 
-    if ($isAjax || $acceptsJson) {
+    $isApi = str_starts_with($_SERVER['SCRIPT_NAME'] ?? '', BASE_URL . 'api/');
+    if ($isAjax || $acceptsJson || $isApi) {
         http_response_code(401);
         header('Content-Type: application/json; charset=utf-8');
         echo json_encode(['success' => false, 'error' => 'Authentication required', 'redirect' => AUTH_LOGIN_URL]);

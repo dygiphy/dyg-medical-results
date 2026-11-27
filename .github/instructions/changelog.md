@@ -7,6 +7,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 
 ## [Unreleased]
 
+### Changed
+- Prepared an isolated Medical Results Dyg Auth migration to canonical pin e33940f, retaining native accounts, record ownership, reset compatibility and fallback. Central sign-in remains disabled; exact-link adapters, additive migration, shared login assets, synthetic/HTTP tests and the gated deployment/rollback checklist are in docs/identity-migration.md. Production and shared Identity are unchanged.
+
+
 ### Added
 - **AI Reports controls** - added model and thinking-level selectors for new AI reports, with server-side validation and cache separation by model and thinking level.
 - **AI Reports medical context field** - added a saved Reports page textarea for medical history and health context. The supplied context is sent with both full-history and single-session AI analysis requests and included in the prompt hash.

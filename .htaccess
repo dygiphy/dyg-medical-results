@@ -1,0 +1,87 @@
+# ─── HealthVault – Application .htaccess ────────────────────────────
+# Defence-in-depth; root .htaccess handles baseline security.
+
+# Prevent directory listing
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Block dotfiles (except .well-known and .htaccess)
+    RewriteRule (^|/)\.(?!well-known|htaccess) - [F,L]
+
+    # Block TRACE method (Cross-Site Tracing prevention)
+    RewriteCond %{REQUEST_METHOD} ^TRACE
+    RewriteRule .* - [F,L]
+
+    # Block direct access to sensitive directories
+    RewriteRule ^config(/|$) - [F,L]
+    RewriteRule ^logs(/|$) - [F,L]
+    RewriteRule ^schema(/|$) - [F,L]
+    RewriteRule ^(tools|tests|docs|bin)(/|$) - [F,L]
+    RewriteRule ^includes(/|$) - [F,L]
+    RewriteRule ^standalone-auth-package(/|$) - [F,L]
+    RewriteRule ^cron(/|$) - [F,L]
+</IfModule>
+
+# Block sensitive file types
+<FilesMatch "\.(sql|md|log|bak|cfg|conf|env|ini|old|orig|save|dist|swp|swo|py|ps1|sh)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Block error_log files (no extension)
+<Files "error_log">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</Files>
+
+# Block package manager files
+<FilesMatch "^(composer\.(json|lock)|package(-lock)?\.json|yarn\.lock)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order deny,allow
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Allow manifest.json for PWA support
+<Files "manifest.json">
+    <IfModule mod_authz_core.c>
+        Require all granted
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Allow from all
+    </IfModule>
+</Files>
+
+# Security headers
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set X-XSS-Protection "1; mode=block"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+    Header always unset X-Powered-By
+    Header unset X-Powered-By
+</IfModule>
+
+# PHP settings for production
+<IfModule mod_php.c>
+    php_flag display_errors Off
+    php_flag log_errors On
+    php_value error_log logs/php_errors.log
+</IfModule>

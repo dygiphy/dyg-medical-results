@@ -62,3 +62,7 @@ define('AI_MODEL',     'gemini-3.1-pro');
 define('APP_DEBUG',    !$isProduction);
 define('APP_VERSION',  '1.0.0');
 define('SITE_TITLE',   'HealthVault');
+
+// Optional central login remains off unless an operator supplies this private JSON
+// path OUTSIDE the document root, mode 0600 on Unix. Never commit its contents.
+// define('MEDICAL_IDENTITY_CONFIG', '/home/ACCOUNT/.medical-results-identity/settings.json');
