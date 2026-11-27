@@ -8,6 +8,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.0.0/)
 ## [Unreleased]
 
 ### Changed
+- Deployed canonical Dyg Auth native integration to Medical Results with the exact 97-file payload, additive schema and private source/database recovery receipts. Preserved both original accounts and all medical data. Corrected public asset modes and LiteSpeed maintenance-rule timestamp caching. Central login remains off pending owner authentication, operator credential renewal and verified links; see docs/production-native-release-2026-11-27.md.
+
 - Refreshed the read-only Medical Results release baseline for native IDs 2 and 3; synthetic fixtures now verify repeated central login without duplicate accounts and explicit native fallback after flag-off. See docs/release-preflight-2026-11-27.md for the operator registration and exact-link activation dependency.
 - Prepared an isolated Medical Results Dyg Auth migration to canonical pin e33940f, retaining native accounts, record ownership, reset compatibility and fallback. Central sign-in remains disabled; exact-link adapters, additive migration, shared login assets, synthetic/HTTP tests and the gated deployment/rollback checklist are in docs/identity-migration.md. Production and shared Identity are unchanged.
 
