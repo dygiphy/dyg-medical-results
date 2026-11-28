@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Register only Medical Results; confidential values stay in captured SSH streams/private stores."""
-import json,subprocess
+import argparse,json,subprocess
 SSH=['ssh','-T','-o','BatchMode=yes','-o','ForwardAgent=no','-o','StrictHostKeyChecking=yes','-o','ConnectTimeout=12']
 def remote(host,command,source,timeout=50):
  p=subprocess.run([*SSH,host,command],input=source.encode(),capture_output=True,timeout=timeout)
@@ -12,7 +12,16 @@ from pathlib import Path
 os.umask(0o077)
 root=Path('/var/lib/dyg-identity'); app=root/'management/medical-results'
 lock=(root/'management/app-registration.lock').open('a');fcntl.flock(lock,fcntl.LOCK_EX)
-assert not app.exists(),'Inspect existing app registration receipt.'
+if app.exists():
+ assert RESUME_PREFLIGHT, 'Inspect existing app registration receipt.'
+ assert app.is_dir() and not app.is_symlink()
+ assert set(x.name for x in app.iterdir()) <= {'provider-before.sqlite','provider-before.sqlite-shm','provider-before.sqlite-wal'}, 'Registration state exists; do not replay.'
+ assert (app/'provider-before.sqlite').is_file()
+ with sqlite3.connect((app/'provider-before.sqlite').as_uri()+'?mode=ro',uri=True) as old:
+  assert old.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
+  assert old.execute('SELECT count(*) FROM oidc_clients WHERE id=?',('medical-results',)).fetchone()[0]==0
+else:
+ assert not RESUME_PREFLIGHT, 'No preflight to resume.'
 p=subprocess.run(['docker','inspect','dyg-identity-pocket-1'],capture_output=True,check=True,timeout=15)
 provider=json.loads(p.stdout)[0]
 assert provider['State']['Running'] and provider['HostConfig']['NetworkMode']=='none'
@@ -21,8 +30,10 @@ with sqlite3.connect((root/'pocket/pocket-id.db').as_uri()+'?mode=ro',uri=True) 
  assert db.execute('SELECT count(*) FROM oidc_clients WHERE id=?',('medical-results',)).fetchone()[0]==0
  before={t:hashlib.sha256(repr(db.execute('SELECT * FROM '+t+' ORDER BY id').fetchall()).encode()).hexdigest() for t in ['users','webauthn_credentials']}
 # A provider snapshot is kept private on its own host, not sent to this application/workstation.
-app.mkdir(mode=0o700)
-with sqlite3.connect((root/'pocket/pocket-id.db').as_uri()+'?mode=ro',uri=True) as original,sqlite3.connect(app/'provider-before.sqlite') as backup:
+app.mkdir(mode=0o700,exist_ok=RESUME_PREFLIGHT)
+snapshot=app/('provider-registration-before.sqlite' if RESUME_PREFLIGHT else 'provider-before.sqlite')
+assert not snapshot.exists()
+with sqlite3.connect((root/'pocket/pocket-id.db').as_uri()+'?mode=ro',uri=True) as original,sqlite3.connect(snapshot) as backup:
  original.backup(backup);assert backup.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 p=subprocess.run(['docker','exec','dyg-identity-management','php','-r',"$c=require getenv('DYGI_MANAGEMENT_CONFIG'); echo json_encode(['keys'=>$c['oidc']['rsaPublicKeys'],'authorization_endpoint'=>$c['oidc']['authorizationEndpoint'],'token_endpoint'=>$c['oidc']['tokenEndpoint']],JSON_THROW_ON_ERROR);"],capture_output=True,check=True,timeout=15)
 metadata=json.loads(p.stdout)
@@ -68,6 +79,9 @@ echo json_encode(['app_private_settings_delivered'=>true,'mode'=>decoct(fileperm
 '''
 if __name__=='__main__':
  import base64
- private=json.loads(remote('worddrift-pilot','sudo -n python3 -B -',NATIVE))
+ parser=argparse.ArgumentParser();parser.add_argument('--resume-unregistered-preflight',action='store_true');args=parser.parse_args()
+ source=NATIVE.replace('RESUME_PREFLIGHT',repr(args.resume_unregistered_preflight))
+ compile(source,'medical-registration','exec')
+ private=json.loads(remote('worddrift-pilot','sudo -n python3 -B -',source))
  print(remote('dygiphy','/opt/alt/php84/usr/bin/php',DELIVER.replace('PRIVATE_BASE64',base64.b64encode(json.dumps(private).encode()).decode())).decode().strip())
  print('Medical Results client created/read back; existing users, passkeys, grants and app roles preserved. Transport and exact-account links remain separate steps.')
