@@ -73,11 +73,18 @@ five analyses. There are still exactly two native accounts and two exact links.
 No production medical data was downloaded or edited. The protected acceptance
 receipt is `.medical-results-identity/production-acceptance.json` on cPanel.
 
-Remembered browser acceptance is pending a specific browser-save choice: automatic
-approval review rejected checking the 3,650-day option without explicit approval
-to save that persistent browser credential. Session-only repeat acceptance passed.
-Synthetic remembered/expiry/revocation checks remain as previously recorded; do
-not represent them as observed real-browser persistence.
+Wade explicitly approved testing the 3,650-day remembered credential in Chrome,
+resolving the earlier automatic approval rejection. Real checked login returned
+to ID 2 and created one central remembered credential and an extended native
+session. Removing only this app's `ADMIN_SESSION` cookie and reloading the
+protected page restored the same account without provider navigation. Server
+readback proved a new extended native session and the same single remembered
+credential. Logout removed that credential; a fresh protected navigation required
+login. Final checked login succeeded again and is deliberately left active in
+Chrome under Wade's approval, with one remembered credential. Native account,
+role and complete medical-data fingerprints were rechecked unchanged. No cookie
+or token values were read or logged. Natural long-term expiry was covered by the
+existing synthetic checks, not by waiting ten years in production.
 
 The separate real owner-only grant lifecycle check passed: revocation forced the
 active Chrome session back to login; restoring the approved grant generated a new
